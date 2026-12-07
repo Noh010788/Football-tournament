@@ -1,0 +1,10 @@
+node_modules
+.next
+.env
+.env.local
+*.log
+coverage
+dist
+backups/
+staff*.xls*
+/private/

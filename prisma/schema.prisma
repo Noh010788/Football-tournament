@@ -1,0 +1,149 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MatchStatus {
+  SCHEDULED
+  LIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum MatchStage {
+  GROUP
+  PENALTY_PLAYOFF
+  SEMIFINAL
+  FINAL
+}
+
+model Tournament {
+  publicRosterUploadEnabled Boolean @default(false)
+  id           String         @id @default(cuid())
+  slug         String         @unique
+  name         String
+  season       Int
+  slogan       String
+  startDate    String
+  endDate      String
+  groups       Group[]
+  teams        Team[]
+  venues       Venue[]
+  matches      Match[]
+  announcements Announcement[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+}
+
+model Group {
+  id           String     @id @default(cuid())
+  code         String
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  teams        Team[]
+  matches      Match[]
+
+  @@unique([tournamentId, code])
+}
+
+model Team {
+  id           String      @id @default(cuid())
+  name         String
+  department   String?
+  logoUrl      String?
+  logo         TeamLogo?
+  tournamentId String
+  tournament   Tournament  @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  groupId      String?
+  group        Group?      @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  players      Player[]
+  homeMatches  Match[]      @relation("HomeTeam")
+  awayMatches  Match[]      @relation("AwayTeam")
+  createdAt    DateTime     @default(now())
+
+  @@unique([tournamentId, name])
+}
+
+model TeamLogo {
+  teamId      String @id
+  team        Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  contentType String
+  image       Bytes
+  updatedAt   DateTime @updatedAt
+}
+
+model Player {
+  id           String   @id @default(cuid())
+  name         String
+  shirtNumber  Int?
+  position     String?
+  staffCode    String?
+  teamId       String
+  team         Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([staffCode])
+}
+
+model StaffMember {
+  code       String  @id
+  name       String?
+  company    String?
+  department String?
+  nation     String?
+}
+
+model Venue {
+  id           String     @id @default(cuid())
+  name         String
+  location     String?
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  matches      Match[]
+
+  @@unique([tournamentId, name])
+}
+
+model Match {
+  id              String      @id @default(cuid())
+  seedKey         String
+  matchNumber     Int?
+  matchDay        String
+  kickoffTime     String
+  endTime         String?
+  stage           MatchStage  @default(GROUP)
+  status          MatchStatus @default(SCHEDULED)
+  homeScore       Int?
+  awayScore       Int?
+  homePenalties   Int?
+  awayPenalties   Int?
+  goalScorers     Json?
+  notes           String?
+  tournamentId    String
+  tournament      Tournament  @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  groupId         String?
+  group            Group?      @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  venueId         String?
+  venue            Venue?      @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  homeTeamId      String?
+  homeTeam        Team?        @relation("HomeTeam", fields: [homeTeamId], references: [id], onDelete: SetNull)
+  awayTeamId      String?
+  awayTeam        Team?        @relation("AwayTeam", fields: [awayTeamId], references: [id], onDelete: SetNull)
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([tournamentId, seedKey])
+  @@index([tournamentId, matchDay, kickoffTime])
+}
+
+model Announcement {
+  id           String     @id @default(cuid())
+  title        String
+  content      String
+  published    Boolean    @default(true)
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+}

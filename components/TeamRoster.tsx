@@ -1,0 +1,260 @@
+"use client";
+
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { teamLogoAccept } from "@/lib/team-logo";
+
+type StaffDetails = {
+  name: string | null;
+  company: string | null;
+  department: string | null;
+  nation: string | null;
+};
+type Player = { id: string; name: string; shirtNumber: number | null; staff?: StaffDetails | null };
+type AdminRoster = { players: (Player & { staffCode: string | null })[] };
+
+export default function TeamRoster({ team, authenticated, publicUploadEnabled, onClose, onSignIn, onUpdate }: {
+  team: { id: string; name: string; logo?: { updatedAt: string } | null; players: Player[] };
+  authenticated: boolean;
+  publicUploadEnabled: boolean;
+  onClose: () => void;
+  onSignIn: () => void;
+  onUpdate: () => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [details, setDetails] = useState<AdminRoster | null>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [logoFeedback, setLogoFeedback] = useState<{ text: string; error?: boolean } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Player | null>(null);
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    const modal = dialog.current;
+    modal?.showModal();
+    return () => modal?.close();
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    const controller = new AbortController();
+    fetch(`/api/admin/roster?teamId=${encodeURIComponent(team.id)}`, {
+      cache: "no-store", signal: controller.signal
+    }).then(async (response) => {
+      if (response.status === 401) throw new Error("Your admin session has expired. Sign in again.");
+      if (!response.ok) throw new Error("Could not load the team's roster. Please try again.");
+      const result: AdminRoster = await response.json();
+      if (!controller.signal.aborted) setDetails(result);
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted && reason instanceof Error) setError(reason.message);
+    });
+    return () => controller.abort();
+  }, [authenticated, team.id, refresh]);
+
+  async function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const body = new FormData(form);
+    body.set("teamId", team.id);
+    await saveRoster(form, { body });
+  }
+
+  async function addPlayer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    await saveRoster(form, {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...values, teamId: team.id })
+    });
+  }
+
+  async function uploadLogo(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const body = new FormData(form);
+    setBusy(true);
+    setLogoFeedback(null);
+    try {
+      const response = await fetch(`/api/teams/${encodeURIComponent(team.id)}/logo`, { method: "PUT", body });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error ?? "Could not save the logo.");
+      form.reset();
+      setLogoFeedback({ text: "Team logo saved." });
+      await onUpdate();
+    } catch (reason) {
+      setLogoFeedback({ text: reason instanceof Error ? reason.message : "Could not save the logo.", error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveRoster(form: HTMLFormElement, options: RequestInit) {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    setError("");
+    try {
+      const response = await fetch("/api/admin/roster", { ...options, method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Upload failed.");
+      form.reset();
+      setMessage(`Saved ${result.count} players for ${team.name}.`);
+      setRefresh((value) => value + 1);
+      await onUpdate();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Upload failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deletePlayer(player: Player) {
+    if (!authenticated || busy || pendingDelete?.id !== player.id) return;
+    setBusy(true);
+    setMessage("");
+    setError("");
+    try {
+      const query = new URLSearchParams({ teamId: team.id, playerId: player.id });
+      const response = await fetch(`/api/admin/roster?${query}`, { method: "DELETE" });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || "Could not delete the player.");
+      }
+      setDetails((current) => current && {
+        ...current,
+        players: current.players.filter(({ id }) => id !== player.id)
+      });
+      setPendingDelete(null);
+      setMessage(`Removed ${player.name} from ${team.name}.`);
+      setRefresh((value) => value + 1);
+      await onUpdate();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not delete the player.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const showCodes = authenticated && details !== null;
+  const players = showCodes ? details.players : team.players;
+  return (
+    <dialog
+      ref={dialog}
+      className="team-roster-dialog"
+      aria-labelledby="team-roster-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
+    >
+      <div className="roster-heading">
+        <div>
+          <p className="section-kicker">Team roster</p>
+          <h2 id="team-roster-title">{team.name}</h2>
+        </div>
+        <button type="button" onClick={onClose} disabled={busy}>Close</button>
+      </div>
+      {authenticated && (
+        <section className="roster-logo-panel" aria-labelledby="roster-logo-title">
+          {team.logo && <img className="team-card-logo"
+            src={`/api/teams/${encodeURIComponent(team.id)}/logo?v=${encodeURIComponent(team.logo.updatedAt)}`}
+            alt={`${team.name} logo`} />}
+          <form onSubmit={(event) => void uploadLogo(event)}>
+            <h3 id="roster-logo-title">Team logo</h3>
+            <div className="roster-logo-controls">
+              <input name="logo" type="file" accept={teamLogoAccept} aria-label="Choose team logo" required disabled={busy} />
+              <button type="submit" disabled={busy}>Save logo</button>
+            </div>
+            <p>PNG, JPEG or WebP, up to 1 MB.</p>
+            {logoFeedback && <p role={logoFeedback.error ? "alert" : "status"}
+              className={logoFeedback.error ? "roster-error" : undefined}>{logoFeedback.text}</p>}
+          </form>
+        </section>
+      )}
+      <div className="roster-table-scroll" role="region" aria-label="Team players" tabIndex={0}>
+      <table className={showCodes ? "roster-table roster-table-admin" : "roster-table"}>
+        <thead><tr>
+          {showCodes && <th scope="col">Staff code</th>}
+          {showCodes && <>
+            <th scope="col">Name</th>
+            <th scope="col">Company</th>
+            <th scope="col">Department</th>
+            <th scope="col">Nation</th>
+          </>}
+          <th scope="col">Name of Shirts (ຊື່ດ້ານຫຼັງເສື້ອ)</th>
+          <th scope="col">Number (ເບີເສື້ອ)</th>
+          {showCodes && <th scope="col">Actions</th>}
+        </tr></thead>
+        <tbody>
+          {players.map((player) => <tr key={player.id}>
+            {showCodes && <td>{"staffCode" in player && typeof player.staffCode === "string" ? player.staffCode : "—"}</td>}
+            {showCodes && <>
+              <td>{player.staff?.name ?? "—"}</td>
+              <td>{player.staff?.company ?? "—"}</td>
+              <td>{player.staff?.department ?? "—"}</td>
+              <td>{player.staff?.nation ?? "—"}</td>
+            </>}
+            <td>{player.name}</td><td>{player.shirtNumber ?? "—"}</td>
+            {showCodes && <td>
+              <button
+                className="roster-delete"
+                type="button"
+                disabled={busy}
+                aria-label={`Delete ${player.name}`}
+                onClick={() => { setPendingDelete(player); setError(""); setMessage(""); }}
+              >Delete</button>
+            </td>}
+          </tr>)}
+          {players.length === 0 && <tr><td colSpan={showCodes ? 8 : 2}>No players listed.</td></tr>}
+        </tbody>
+      </table>
+      </div>
+      {showCodes && pendingDelete && (
+        <div className="roster-confirm">
+          <p>Remove <strong>{pendingDelete.name}</strong> from {team.name}?</p>
+          <button className="roster-delete" type="button" disabled={busy}
+            onClick={() => void deletePlayer(pendingDelete)}>Confirm delete</button>
+          <button type="button" disabled={busy} onClick={() => setPendingDelete(null)}>Cancel</button>
+        </div>
+      )}
+      {authenticated || publicUploadEnabled ? (
+        <div className="roster-imports">
+          <form onSubmit={(event) => void upload(event)}>
+            <h3>Upload players for {team.name}</h3>
+            <p>Each row needs a Staff code, a shirt name and a number. {authenticated
+              ? "Uploading the same code again updates that player's shirt details."
+              : "Use this form for new players. Ask an organizer to change an existing entry."}</p>
+            <a download="team-roster-template.csv" href="data:text/csv;charset=utf-8,Staff%20code%2CName%20of%20Shirts%2CNumber%0D%0A">Download CSV template</a>
+            <label>Team workbook<input name="file" type="file" accept=".xls,.xlsx,.csv" required disabled={busy} /></label>
+            <button type="submit" disabled={busy}>Import players</button>
+          </form>
+          {authenticated && <details className="roster-add-player">
+            <summary>Add a player manually</summary>
+            <form onSubmit={(event) => void addPlayer(event)}>
+              <div className="roster-manual-fields">
+                <label>Staff code
+                  <input name="staffCode" required maxLength={64} autoComplete="off" disabled={busy} />
+                </label>
+                <label>Name of Shirts (ຊື່ດ້ານຫຼັງເສື້ອ)
+                  <input name="shirtName" required maxLength={60} autoComplete="off" disabled={busy} />
+                </label>
+                <label>Number (ເບີເສື້ອ)
+                  <input name="number" type="number" min="0" max="99" required disabled={busy} />
+                </label>
+              </div>
+              <button type="submit" disabled={busy}>Save player</button>
+            </form>
+          </details>}
+        </div>
+      ) : <div className="roster-upload-closed">
+        <p>Public player uploads are closed.</p>
+        <button type="button" onClick={onSignIn}>Admin sign in to manage players</button>
+      </div>}
+      {busy && <p role="status">Saving changes…</p>}
+      {message && <p role="status">{message}</p>}
+      {error && <p className="roster-error" role="alert">{error}</p>}
+    </dialog>
+  );
+}

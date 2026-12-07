@@ -1,0 +1,160 @@
+import { Prisma } from "@prisma/client";
+import { NextRequest, NextResponse } from "next/server";
+import { isAdminSessionValid } from "@/lib/admin-auth";
+import { prisma } from "@/lib/prisma";
+import { normalizeStaffCode, parseUpload, RosterInputError } from "@/lib/roster-workbook";
+
+export const runtime = "nodejs";
+
+const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
+
+export async function GET(request: NextRequest) {
+  if (!(await isAdminSessionValid())) return fail("Admin sign-in required.", 401);
+  const teamId = request.nextUrl.searchParams.get("teamId") ?? "";
+  const players = await prisma.player.findMany({
+    where: { teamId },
+    select: { id: true, name: true, staffCode: true, shirtNumber: true },
+    orderBy: { shirtNumber: "asc" }
+  });
+  const codes = players.flatMap(({ staffCode }) => staffCode ? [staffCode] : []);
+  const staff = codes.length ? await prisma.staffMember.findMany({
+    where: { code: { in: codes } },
+    select: { code: true, name: true, company: true, department: true, nation: true }
+  }) : [];
+  const staffByCode = new Map(staff.map((member) => [member.code, member]));
+  return NextResponse.json({
+    players: players.map((player) => ({
+      ...player,
+      staff: player.staffCode ? staffByCode.get(player.staffCode) ?? null : null
+    }))
+  });
+}
+
+export async function DELETE(request: NextRequest) {
+  if (!(await isAdminSessionValid())) return fail("Admin sign-in required.", 401);
+  const teamId = request.nextUrl.searchParams.get("teamId")?.trim();
+  const playerId = request.nextUrl.searchParams.get("playerId")?.trim();
+  if (!teamId || !playerId) return fail("Team and player are required.");
+
+  try {
+    await prisma.player.deleteMany({ where: { id: playerId, teamId } });
+    return new NextResponse(null, { status: 204 });
+  } catch {
+    return fail("The player could not be deleted. Please try again.", 500);
+  }
+}
+
+async function readRosterSubmission(request: NextRequest) {
+  if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") {
+    return parseUpload(request, true);
+  }
+  const body = await request.json().catch(() => null);
+  if (!body || [body.teamId, body.staffCode, body.shirtName, body.number].some((value) => typeof value !== "string")) {
+    throw new RosterInputError("Enter a Staff code, shirt name and shirt number.");
+  }
+  return {
+    teamId: body.teamId.trim(),
+    records: [{
+      row: 1,
+      staffCode: normalizeStaffCode(body.staffCode),
+      shirtName: body.shirtName.trim(),
+      number: body.number.trim()
+    }]
+  };
+}
+
+export async function POST(request: NextRequest) {
+  const isAdmin = await isAdminSessionValid();
+  if (!isAdmin && !request.headers.get("content-type")?.startsWith("multipart/form-data")) {
+    return fail("Public registration accepts roster files only.", 403);
+  }
+  try {
+    if (!isAdmin) {
+      const setting = await prisma.tournament.findUnique({
+        where: { slug: "kolao-cup-2026" }, select: { publicRosterUploadEnabled: true }
+      });
+      if (!setting?.publicRosterUploadEnabled) return fail("Public player uploads are closed.", 403);
+    }
+    const { records, teamId } = await readRosterSubmission(request);
+    const codes = new Set<string>();
+    const numbers = new Set<number>();
+    for (const record of records) {
+      const { row, staffCode, shirtName, number } = record;
+      if (!staffCode || staffCode.length > 64) {
+        throw new RosterInputError(`Row ${row}: invalid Staff code.`);
+      }
+      if (codes.has(staffCode)) throw new RosterInputError(`Row ${row}: duplicate Staff code.`);
+      if (!shirtName || shirtName.length > 60 || !/^\d{1,2}$/.test(number)) {
+        throw new RosterInputError(`Row ${row}: enter a shirt name (1–60 characters) and number (0–99).`);
+      }
+      const shirtNumber = Number(number);
+      if (numbers.has(shirtNumber)) throw new RosterInputError(`Row ${row}: duplicate shirt number.`);
+      numbers.add(shirtNumber);
+      codes.add(staffCode);
+    }
+    const count = await prisma.$transaction(async (tx) => {
+      const team = await tx.team.findUnique({
+        where: { id: teamId },
+        select: { tournamentId: true, tournament: { select: { slug: true, publicRosterUploadEnabled: true } } }
+      });
+      if (!team) throw new RosterInputError("Choose an existing team.");
+      if (!isAdmin && (team.tournament.slug !== "kolao-cup-2026" || !team.tournament.publicRosterUploadEnabled)) {
+        return null;
+      }
+      const staff = await tx.staffMember.findMany({ where: { code: { in: [...codes] } }, select: { code: true } });
+      const validCodes = new Set(staff.map(({ code }) => code));
+      if (!staff.length && !(await tx.staffMember.count())) {
+        throw new RosterInputError("The staff reference data is not installed. Contact the tournament administrator.");
+      }
+
+      const otherPlayers = await tx.player.findMany({
+        where: { teamId: { not: teamId }, team: { tournamentId: team.tournamentId }, staffCode: { in: [...codes] } },
+        select: { staffCode: true }
+      });
+      const assignedCodes = new Set(otherPlayers.map((player) => player.staffCode));
+      const teammates = await tx.player.findMany({
+        where: { teamId, shirtNumber: { in: [...numbers] }, OR: [{ staffCode: null }, { staffCode: { notIn: [...codes] } }] },
+        select: { shirtNumber: true }
+      });
+      const usedNumbers = new Set(teammates.map((player) => player.shirtNumber));
+      const issues = records.flatMap(({ row, staffCode, number }) => {
+        if (!validCodes.has(staffCode) || assignedCodes.has(staffCode)) {
+          if (!isAdmin) return [`Row ${row}: this player could not be registered. Check the Staff code or contact the organizer.`];
+          if (!validCodes.has(staffCode)) return [`Row ${row}: Staff code "${staffCode}" is not in the saved staff list.`];
+          return [`Row ${row}: staff member already plays for another team.`];
+        }
+        if (usedNumbers.has(Number(number))) return [`Row ${row}: shirt number already belongs to a player on this team.`];
+        return [];
+      });
+      if (issues.length) {
+        const extra = issues.length > 5 ? ` (+${issues.length - 5} more)` : "";
+        throw new RosterInputError(issues.slice(0, 5).join("\n") + extra);
+      }
+
+      const existing = await tx.player.findMany({
+        where: { teamId, staffCode: { in: [...codes] } },
+        select: { id: true, staffCode: true }
+      });
+      const playerIds = new Map(existing.map(({ id, staffCode }) => [staffCode, id]));
+      if (!isAdmin && playerIds.size) {
+        const row = records.find(({ staffCode }) => playerIds.has(staffCode))?.row;
+        throw new RosterInputError(`Row ${row}: this player could not be registered. Check the Staff code or contact the organizer.`);
+      }
+      for (const { staffCode, shirtName, number } of records) {
+        const player = { name: shirtName, shirtNumber: Number(number) };
+        const id = playerIds.get(staffCode);
+        if (id) await tx.player.update({ where: { id }, data: player });
+        else await tx.player.create({ data: { ...player, teamId, staffCode } });
+      }
+      return records.length;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
+    if (count === null) return fail("Public player uploads are closed.", 403);
+    return NextResponse.json({ count });
+  } catch (error) {
+    if (error instanceof RosterInputError) return fail(error.message);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P2002"].includes(error.code)) {
+      return fail("Another import changed the roster. Please try again.", 409);
+    }
+    return fail("The import could not be saved. Please try again.", 500);
+  }
+}
