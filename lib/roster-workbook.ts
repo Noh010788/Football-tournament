@@ -55,7 +55,7 @@ export function parseRosterWorkbook(bytes: Uint8Array, roster: boolean) {
       const code = staffHeaders.map((header) => labels.indexOf(header)).find((column) => column >= 0) ?? -1;
       const shirt = labels.findIndex((label) => shirtHeaders.includes(label));
       const number = labels.findIndex((label) => numberHeaders.includes(label));
-      if (code < 0 || (roster && (shirt < 0 || number < 0))) continue;
+      if (roster ? shirt < 0 || number < 0 : code < 0) continue;
       const name = labels.findIndex((label) => ["name", "fullname", "staffname", "employeename"].includes(label));
       const company = labels.indexOf("company");
       const department = labels.indexOf("department");
@@ -84,6 +84,6 @@ export function parseRosterWorkbook(bytes: Uint8Array, roster: boolean) {
     }
   }
   throw new RosterInputError(roster
-    ? "Missing columns: Staff code, Name of Shirts, Number."
+    ? "Missing columns: Name of Shirts and Number."
     : "Missing the Employee or Staff code column.");
 }

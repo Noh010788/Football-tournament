@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { teamLogoAccept } from "@/lib/team-logo";
+import { isExternalRosterTeam } from "@/lib/roster-policy";
 
 type StaffDetails = {
   name: string | null;
@@ -21,6 +22,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
   onUpdate: () => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const externalRoster = isExternalRosterTeam(team.name);
   const [details, setDetails] = useState<RosterDetails | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -63,7 +65,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
     const values = Object.fromEntries(new FormData(form));
     await saveRoster(form, {
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...values, teamId: team.id })
+      body: JSON.stringify({ staffCode: "", ...values, teamId: team.id })
     });
   }
 
@@ -221,10 +223,19 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
         <div className="roster-imports">
           <form onSubmit={(event) => void upload(event)}>
             <h3>Upload players for {team.name}</h3>
-            <p>Each row needs a Staff code, a shirt name and a number. {authenticated
-              ? "Uploading the same code again updates that player's shirt details."
-              : "Use this form for new players. Ask an organizer to change an existing entry."}</p>
-            <a download="team-roster-template.csv" href="data:text/csv;charset=utf-8,Staff%20code%2CName%20of%20Shirts%2CNumber%0D%0A">Download CSV template</a>
+            {externalRoster ? (
+              <p>Enter a shirt name and number for each IB player. Staff codes are not required.
+                {authenticated ? " Importing an existing number updates that player's shirt name." : " Ask an organizer to change an existing entry."}
+              </p>
+            ) : (
+              <p>Each row needs a Staff code, a shirt name and a number. {authenticated
+                ? "Uploading the same code again updates that player's shirt details."
+                : "Use this form for new players. Ask an organizer to change an existing entry."}</p>
+            )}
+            <a download={externalRoster ? "ib-roster-template.csv" : "team-roster-template.csv"}
+              href={`data:text/csv;charset=utf-8,${encodeURIComponent(externalRoster ? "Name of Shirts,Number\r\n" : "Staff code,Name of Shirts,Number\r\n")}`}>
+              Download CSV template
+            </a>
             <label>Team workbook<input name="file" type="file" accept=".xls,.xlsx,.csv" required disabled={busy} /></label>
             <button type="submit" disabled={busy}>Import players</button>
           </form>
@@ -232,9 +243,9 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
             <summary>Add a player manually</summary>
             <form onSubmit={(event) => void addPlayer(event)}>
               <div className="roster-manual-fields">
-                <label>Staff code
+                {!externalRoster && <label>Staff code
                   <input name="staffCode" required maxLength={64} autoComplete="off" disabled={busy} />
-                </label>
+                </label>}
                 <label>Name of Shirts (ຊື່ດ້ານຫຼັງເສື້ອ)
                   <input name="shirtName" required maxLength={60} autoComplete="off" disabled={busy} />
                 </label>

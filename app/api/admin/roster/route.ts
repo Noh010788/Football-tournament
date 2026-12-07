@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAdminSessionValid } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { normalizeStaffCode, parseUpload, RosterInputError } from "@/lib/roster-workbook";
+import { isExternalRosterTeam } from "@/lib/roster-policy";
 
 export const runtime = "nodejs";
 
@@ -77,30 +78,52 @@ export async function POST(request: NextRequest) {
       if (!setting?.publicRosterUploadEnabled) return fail("Public player uploads are closed.", 403);
     }
     const { records, teamId } = await readRosterSubmission(request);
-    const codes = new Set<string>();
     const numbers = new Set<number>();
     for (const record of records) {
-      const { row, staffCode, shirtName, number } = record;
-      if (!staffCode || staffCode.length > 64) {
-        throw new RosterInputError(`Row ${row}: invalid Staff code.`);
-      }
-      if (codes.has(staffCode)) throw new RosterInputError(`Row ${row}: duplicate Staff code.`);
+      const { row, shirtName, number } = record;
       if (!shirtName || shirtName.length > 60 || !/^\d{1,2}$/.test(number)) {
         throw new RosterInputError(`Row ${row}: enter a shirt name (1–60 characters) and number (0–99).`);
       }
       const shirtNumber = Number(number);
       if (numbers.has(shirtNumber)) throw new RosterInputError(`Row ${row}: duplicate shirt number.`);
       numbers.add(shirtNumber);
-      codes.add(staffCode);
     }
     const count = await prisma.$transaction(async (tx) => {
       const team = await tx.team.findUnique({
         where: { id: teamId },
-        select: { tournamentId: true, tournament: { select: { slug: true, publicRosterUploadEnabled: true } } }
+        select: { name: true, tournamentId: true, tournament: { select: { slug: true, publicRosterUploadEnabled: true } } }
       });
       if (!team) throw new RosterInputError("Choose an existing team.");
       if (!isAdmin && (team.tournament.slug !== "kolao-cup-2026" || !team.tournament.publicRosterUploadEnabled)) {
         return null;
+      }
+      if (team.tournament.slug === "kolao-cup-2026" && isExternalRosterTeam(team.name)) {
+        const existing = await tx.player.findMany({
+          where: { teamId, shirtNumber: { in: [...numbers] } },
+          select: { id: true, shirtNumber: true }
+        });
+        const playersByNumber = new Map(existing.map(({ id, shirtNumber }) => [shirtNumber, id]));
+        const conflict = records.find(({ number }) => playersByNumber.has(Number(number)));
+        if (!isAdmin && conflict) {
+          throw new RosterInputError(`Row ${conflict.row}: shirt number already belongs to a player on IB.`);
+        }
+        if (playersByNumber.size !== existing.length) {
+          throw new RosterInputError("More than one IB player already has the same shirt number. Resolve those duplicates before importing.");
+        }
+        for (const { shirtName, number } of records) {
+          const shirtNumber = Number(number);
+          const id = playersByNumber.get(shirtNumber);
+          if (id) await tx.player.update({ where: { id }, data: { name: shirtName } });
+          else await tx.player.create({ data: { teamId, name: shirtName, shirtNumber } });
+        }
+        return records.length;
+      }
+
+      const codes = new Set<string>();
+      for (const { row, staffCode } of records) {
+        if (!staffCode || staffCode.length > 64) throw new RosterInputError(`Row ${row}: enter a valid Staff code.`);
+        if (codes.has(staffCode)) throw new RosterInputError(`Row ${row}: duplicate Staff code.`);
+        codes.add(staffCode);
       }
       const staff = await tx.staffMember.findMany({ where: { code: { in: [...codes] } }, select: { code: true } });
       const validCodes = new Set(staff.map(({ code }) => code));
