@@ -281,7 +281,7 @@
   border-radius: 8px;
   background: #f8fafc;
 }
-.roster-logo-panel form { min-width: 0; }
+.roster-logo-panel > div, .roster-logo-panel form { min-width: 0; }
 .roster-logo-panel h3 { margin: 0 0 6px; font-size: 16px; }
 .roster-logo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .roster-logo-controls input { min-width: 0; max-width: 100%; }

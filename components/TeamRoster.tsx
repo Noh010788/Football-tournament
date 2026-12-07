@@ -139,6 +139,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
 
   const showCodes = authenticated && details !== null;
   const players = showCodes ? details.players : team.players;
+  const canUploadLogo = authenticated || (publicUploadEnabled && !team.logo);
   return (
     <dialog
       ref={dialog}
@@ -156,21 +157,25 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
         </div>
         <button type="button" onClick={onClose} disabled={busy}>Close</button>
       </div>
-      {authenticated && (
+      {(canUploadLogo || team.logo || logoFeedback) && (
         <section className="roster-logo-panel" aria-labelledby="roster-logo-title">
           {team.logo && <img className="team-card-logo"
             src={`/api/teams/${encodeURIComponent(team.id)}/logo?v=${encodeURIComponent(team.logo.updatedAt)}`}
             alt={`${team.name} logo`} />}
-          <form onSubmit={(event) => void uploadLogo(event)}>
+          <div>
             <h3 id="roster-logo-title">Team logo</h3>
-            <div className="roster-logo-controls">
-              <input name="logo" type="file" accept={teamLogoAccept} aria-label="Choose team logo" required disabled={busy} />
-              <button type="submit" disabled={busy}>Save logo</button>
-            </div>
-            <p>PNG, JPEG or WebP, up to 1 MB.</p>
+            {canUploadLogo && (
+              <form onSubmit={(event) => void uploadLogo(event)}>
+                <div className="roster-logo-controls">
+                  <input name="logo" type="file" accept={teamLogoAccept} aria-label="Choose team logo" required disabled={busy} />
+                  <button type="submit" disabled={busy}>Save logo</button>
+                </div>
+                <p>PNG, JPEG or WebP, up to 1 MB.</p>
+              </form>
+            )}
             {logoFeedback && <p role={logoFeedback.error ? "alert" : "status"}
               className={logoFeedback.error ? "roster-error" : undefined}>{logoFeedback.text}</p>}
-          </form>
+          </div>
         </section>
       )}
       <div className="roster-table-scroll" role="region" aria-label="Team players" tabIndex={0}>
