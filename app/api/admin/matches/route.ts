@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { isAdminSessionValid } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
+import { getAvailableTeams, hasRestrictedTeams, restrictedTeamMessage } from "@/lib/penalty-playoffs";
+import { getTournamentData } from "@/lib/tournament";
 
 export async function POST(request: NextRequest) {
   if (!(await isAdminSessionValid())) return NextResponse.json({ error: "Admin sign-in required." }, { status: 401 });
@@ -19,6 +21,13 @@ export async function POST(request: NextRequest) {
   if (!["GROUP", "PENALTY_PLAYOFF", "SEMIFINAL", "FINAL"].includes(stage)) return NextResponse.json({ error: "Select a valid match stage." }, { status: 400 });
   const tournament = await prisma.tournament.findUniqueOrThrow({ where: { slug: "kolao-cup-2026" } });
   try {
+    if (hasRestrictedTeams(stage)) {
+      const data = await getTournamentData();
+      const eligible = getAvailableTeams(stage, data);
+      if (!eligible.has(homeTeamId) || !eligible.has(awayTeamId)) {
+        return NextResponse.json({ error: restrictedTeamMessage(stage) }, { status: 400 });
+      }
+    }
     const group = groupCode ? await prisma.group.findUnique({ where: { tournamentId_code: { tournamentId: tournament.id, code: groupCode } } }) : null;
     if (groupCode && !group) return NextResponse.json({ error: "Select an existing group." }, { status: 400 });
     const match = await prisma.match.create({

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAdminSessionValid } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { readGoalEntries, type GoalScorer } from "@/lib/match-goals";
+import { getAvailableTeams, hasRestrictedTeams, restrictedTeamMessage } from "@/lib/penalty-playoffs";
+import { getTournamentData } from "@/lib/tournament";
 
 export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   if (!(await isAdminSessionValid())) return NextResponse.json({ error: "Admin sign-in required." }, { status: 401 });
@@ -60,6 +62,19 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       away: awayTeamId === undefined ? current.awayTeamId : awayTeamId || null
     };
     const previousTeamIds = { home: current.homeTeamId, away: current.awayTeamId };
+    if (hasRestrictedTeams(current.stage) &&
+        (teamIds.home !== previousTeamIds.home || teamIds.away !== previousTeamIds.away)) {
+      if (teamIds.home && teamIds.home === teamIds.away) {
+        return NextResponse.json({ error: "Choose two different teams for this match." }, { status: 400 });
+      }
+      const data = await getTournamentData();
+      const eligible = getAvailableTeams(current.stage, data?.id === current.tournamentId ? data : null, id);
+      if ((["home", "away"] as const).some((side) =>
+        teamIds[side] && teamIds[side] !== previousTeamIds[side] && !eligible.has(teamIds[side])
+      )) {
+        return NextResponse.json({ error: restrictedTeamMessage(current.stage) }, { status: 400 });
+      }
+    }
     const currentGoals = Array.isArray(current.goalScorers) ? current.goalScorers : [];
     const totals = { home: 0, away: 0 };
     const players = goals.length > 0 ? await prisma.player.findMany({

@@ -1,11 +1,12 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TeamRoster from "./TeamRoster";
 import MatchEditor from "./MatchEditor";
 import Gallery from "./Gallery";
 import { teamLogoAccept } from "@/lib/team-logo";
 import type { GoalScorer } from "@/lib/match-goals";
+import { getAvailableTeams, getPenaltyPlayoffStandings, hasRestrictedTeams } from "@/lib/penalty-playoffs";
 
 type Team = { id: string; name: string; department: string | null; logo?: { updatedAt: string } | null; group: { code: string } | null; players: { id: string; name: string; shirtNumber: number | null; position: string | null }[]; _count?: { players: number } };
 export type Match = {
@@ -43,24 +44,49 @@ export default function TournamentApp() {
   const [notice, setNotice] = useState("");
   const [savingUploadSetting, setSavingUploadSetting] = useState(false);
   const [adminDate, setAdminDate] = useState("");
+  const [fixtureStage, setFixtureStage] = useState("GROUP");
   const [savingMatch, setSavingMatch] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const pendingLoad = useRef<AbortController | null>(null);
+  const load = useCallback(async (background = false) => {
+    if (background && pendingLoad.current) return;
+    pendingLoad.current?.abort();
+    const request = new AbortController();
+    pendingLoad.current = request;
+    if (!background) setLoading(true);
     try {
-      const response = await fetch("/api/tournament", { cache: "no-store" });
+      const response = await fetch("/api/tournament", { cache: "no-store", signal: request.signal });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not load tournament data.");
+      if (request.signal.aborted) return;
       setData(body);
       setError("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not connect to the tournament database.");
-    } finally { setLoading(false); }
+      if (!background && !request.signal.aborted) {
+        setError(e instanceof Error ? e.message : "Could not connect to the tournament database.");
+      }
+    } finally {
+      if (pendingLoad.current === request) {
+        pendingLoad.current = null;
+        if (!background && !request.signal.aborted) setLoading(false);
+      }
+    }
   }, []);
 
   useEffect(() => {
     void load();
     void fetch("/api/admin/session").then((r) => r.json()).then((body) => setAuthenticated(body.authenticated)).catch(() => {});
+    const refresh = () => {
+      if (document.visibilityState === "visible") void load(true);
+    };
+    const timer = window.setInterval(refresh, 5000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      pendingLoad.current?.abort();
+      pendingLoad.current = null;
+    };
   }, [load]);
 
   const scheduleDates = useMemo(
@@ -72,6 +98,16 @@ export default function TournamentApp() {
   const adminMatches = data?.matches.filter((match) => !adminDate || match.matchDay === adminDate) ?? [];
   const rosterTeam = data?.teams.find((team) => team.id === rosterTeamId);
   const standings = data?.standings.find((group) => group.code === groupCode)?.rows ?? [];
+  const penaltyStandings = useMemo(() => getPenaltyPlayoffStandings(data?.matches ?? []), [data]);
+  const restrictedFixture = hasRestrictedTeams(fixtureStage);
+  const fixtureEligibleTeams = getAvailableTeams(fixtureStage, data);
+  const playoffTeams = useMemo(() => getAvailableTeams("PENALTY_PLAYOFF", data), [data]);
+  const fixtureTeamOptions = (data?.teams ?? [])
+    .filter(({ id }) => !restrictedFixture || fixtureEligibleTeams.has(id))
+    .map(({ id, name }) => {
+      const qualification = fixtureEligibleTeams.get(id);
+      return <option key={id} value={id}>{qualification ? `${qualification} · ${name}` : name}</option>;
+    });
   const nextMatch = data?.matches.find((match) => match.status === "SCHEDULED");
   const completedCount = data?.matches.filter((match) => match.status === "COMPLETED").length ?? 0;
 
@@ -247,6 +283,36 @@ export default function TournamentApp() {
         <div className="table-wrap"><table className="standings-table"><thead><tr><th>#</th><th>TEAM</th><th>PL</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>PTS</th></tr></thead><tbody>
           {standings.map((row, index) => <tr key={row.teamId}><td><span className={index < 2 ? "rank-badge qualified" : "rank-badge"}>{String(index + 1).padStart(2, "0")}</span></td><td><strong>{row.teamName}</strong></td><td>{row.played}</td><td>{row.won}</td><td>{row.drawn}</td><td>{row.lost}</td><td>{row.goalsFor}</td><td>{row.goalsAgainst}</td><td className={row.goalDifference > 0 ? "positive" : ""}>{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</td><td><strong>{row.points}</strong></td></tr>)}
         </tbody></table></div><p className="table-note">Win: 3 pts · Draw: 1 pt · Sorted by points, goal difference, then goals scored.</p>
+        <section className="quick-section" aria-labelledby="penalty-standings-title">
+          <div className="section-heading compact">
+            <h2 id="penalty-standings-title">Penalty play-off</h2>
+          </div>
+          <div className="table-wrap">
+            <table className="standings-table" aria-labelledby="penalty-standings-title">
+              <thead>
+                <tr><th scope="col">#</th><th scope="col">Team</th><th scope="col">Played</th><th scope="col">Penalties scored</th></tr>
+              </thead>
+              <tbody>
+                {penaltyStandings.rows.map((row) => (
+                  <tr key={row.teamId}>
+                    <td><span className={row.rank === 1 && row.scored > 0 ? "rank-badge qualified" : "rank-badge"}>{row.rank ?? "–"}</span></td>
+                    <td><strong>{row.name}</strong>{row.teamId === penaltyStandings.winner && <small> · Qualified for semi-finals</small>}</td>
+                    <td>{row.played}</td>
+                    <td><strong>{row.scored}</strong></td>
+                  </tr>
+                ))}
+                {penaltyStandings.rows.length === 0 && (
+                  <tr><td colSpan={4}>Teams will appear here once assigned to a penalty play-off match.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <p className="table-note">
+            {penaltyStandings.finished && !penaltyStandings.winner
+              ? "The teams at the top are tied on penalties scored."
+              : "Ranked by total penalties scored in completed play-off matches."}
+          </p>
+        </section>
       </section>}
 
       {tab === "Knockout" && <section className="panel-section knockout-section">
@@ -332,6 +398,8 @@ export default function TournamentApp() {
                   match={match}
                   dateLabel={displayDate(match.matchDay)}
                   teams={data?.teams ?? []}
+                  eligibleTeams={match.stage === "PENALTY_PLAYOFF" ? playoffTeams :
+                    match.stage === "SEMIFINAL" ? getAvailableTeams("SEMIFINAL", data, match.id) : null}
                   venues={data?.venues ?? []}
                   busy={savingMatch !== null}
                   saving={savingMatch === match.id}
@@ -358,7 +426,43 @@ export default function TournamentApp() {
                 setTab("Teams");
               }}>Open Teams to add or import players <span aria-hidden="true">→</span></button>
             </section>
-            <section className="admin-section"><h3>Schedule a match</h3><p>Create a fixture and add it to the match center.</p><form className="admin-form grid-form" onSubmit={addMatch}><label>Date<input name="matchDay" type="date" required/></label><label>Kick-off<input name="kickoffTime" type="time" required/></label><label>Venue<select name="venueId" required><option value="">Choose venue</option>{data?.venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}</select></label><label>Stage<select name="stage"><option value="GROUP">Group</option><option value="PENALTY_PLAYOFF">Penalty play-off</option><option value="SEMIFINAL">Semi-final</option><option value="FINAL">Final</option></select></label><label>Group<select name="groupCode"><option value="">Not in a group</option>{data?.groups.map((group) => <option key={group.id} value={group.code}>{group.code}</option>)}</select></label><label>Home team<select name="homeTeamId" required><option value="">Choose team</option>{data?.teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label><label>Away team<select name="awayTeamId" required><option value="">Choose team</option>{data?.teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label><button className="primary-button">Add fixture <span>+</span></button></form></section>
+            <section className="admin-section">
+              <h3>Schedule a match</h3>
+              <p>Create a fixture and add it to the match center.</p>
+              <form className="admin-form grid-form" onSubmit={addMatch} onReset={() => setFixtureStage("GROUP")}>
+                <label>Date<input name="matchDay" type="date" required /></label>
+                <label>Kick-off<input name="kickoffTime" type="time" required /></label>
+                <label>Venue
+                  <select name="venueId" required>
+                    <option value="">Choose venue</option>
+                    {data?.venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}
+                  </select>
+                </label>
+                <label>Stage
+                  <select name="stage" value={fixtureStage} onChange={(event) => setFixtureStage(event.target.value)}>
+                    <option value="GROUP">Group</option>
+                    <option value="PENALTY_PLAYOFF">Penalty play-off</option>
+                    <option value="SEMIFINAL">Semi-final</option>
+                    <option value="FINAL">Final</option>
+                  </select>
+                </label>
+                <label>Group
+                  <select name="groupCode">
+                    <option value="">Not in a group</option>
+                    {data?.groups.map((group) => <option key={group.id} value={group.code}>{group.code}</option>)}
+                  </select>
+                </label>
+                {(["home", "away"] as const).map((side) => (
+                  <label key={side}>{side === "home" ? "Home team" : "Away team"}
+                    <select key={restrictedFixture ? fixtureStage : "all"} name={`${side}TeamId`} required defaultValue="">
+                      <option value="">{restrictedFixture ? "Choose an eligible team" : "Choose team"}</option>
+                      {fixtureTeamOptions}
+                    </select>
+                  </label>
+                ))}
+                <button className="primary-button">Add fixture <span>+</span></button>
+              </form>
+            </section>
             <section id="admin-news" className="admin-section"><h3>Publish announcement</h3><form className="admin-form" onSubmit={addAnnouncement}><label>Title<input name="title" required maxLength={120}/></label><label>Message<textarea name="content" required rows={3} maxLength={1000}/></label><button className="primary-button">Publish update <span>→</span></button></form></section>
           </div>
         </>}

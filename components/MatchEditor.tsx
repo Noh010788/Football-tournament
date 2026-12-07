@@ -1,15 +1,17 @@
 import { useState, type FormEvent } from "react";
 import type { GoalSide } from "@/lib/match-goals";
+import { restrictedTeamMessage } from "@/lib/penalty-playoffs";
 import type { Match } from "./TournamentApp";
 
 type Option = { id: string; name: string };
 type TeamOption = Option & { players: (Option & { shirtNumber: number | null })[] };
 type ScorerDraft = { side: GoalSide; playerId: string; goals: string };
 
-export default function MatchEditor({ match, dateLabel, teams, venues, busy, saving, onSubmit }: {
+export default function MatchEditor({ match, dateLabel, teams, eligibleTeams, venues, busy, saving, onSubmit }: {
   match: Match;
   dateLabel: string;
   teams: TeamOption[];
+  eligibleTeams: ReadonlyMap<string, string> | null;
   venues: Option[];
   busy: boolean;
   saving: boolean;
@@ -17,6 +19,22 @@ export default function MatchEditor({ match, dateLabel, teams, venues, busy, sav
 }) {
   const [homeTeamId, setHomeTeamId] = useState(match.homeTeam?.id ?? "");
   const [awayTeamId, setAwayTeamId] = useState(match.awayTeam?.id ?? "");
+  const playoff = match.stage === "PENALTY_PLAYOFF";
+  const teamChoices = eligibleTeams ? teams.filter(({ id }) => eligibleTeams.has(id)) : teams;
+  const teamOptions = (selectedId: string, opposingId: string) => (
+    <>
+      <option value="">TBD</option>
+      {eligibleTeams && selectedId && !eligibleTeams.has(selectedId) && (
+        <option value={selectedId} disabled>{teams.find(({ id }) => id === selectedId)?.name ?? "Previously selected team"}</option>
+      )}
+      {teamChoices.map(({ id, name }) => {
+        const qualification = eligibleTeams?.get(id);
+        return <option key={id} value={id} disabled={!!eligibleTeams && id === opposingId && id !== selectedId}>
+          {qualification ? `${qualification} · ${name}` : name}
+        </option>;
+      })}
+    </>
+  );
   const [scorers, setScorers] = useState<ScorerDraft[]>(() =>
     (match.goalScorers ?? []).map(({ side, playerId, goals }) => ({ side, playerId, goals: String(goals) }))
   );
@@ -98,19 +116,18 @@ export default function MatchEditor({ match, dateLabel, teams, venues, busy, sav
             })}
           </div>
         </details>
-        <details className="admin-match-extra">
-          <summary>Teams and penalty scores</summary>
+        <details className="admin-match-extra" open={!!eligibleTeams || undefined}>
+          <summary>{playoff ? "Penalty play-off teams and scores" : "Teams and penalty scores"}</summary>
+          {eligibleTeams && <p>{restrictedTeamMessage(match.stage)}</p>}
           <div className="admin-match-fields">
             <label>Home team
               <select name="homeTeamId" value={homeTeamId} onChange={(event) => setHomeTeamId(event.target.value)}>
-                <option value="">TBD</option>
-                {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+                {teamOptions(homeTeamId, awayTeamId)}
               </select>
             </label>
             <label>Away team
               <select name="awayTeamId" value={awayTeamId} onChange={(event) => setAwayTeamId(event.target.value)}>
-                <option value="">TBD</option>
-                {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+                {teamOptions(awayTeamId, homeTeamId)}
               </select>
             </label>
             <label>Home penalties<input name="homePenalties" type="number" min="0" max="99" defaultValue={match.homePenalties ?? ""} /></label>
