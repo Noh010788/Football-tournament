@@ -230,7 +230,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
             <label>Team workbook<input name="file" type="file" accept=".xls,.xlsx,.csv" required disabled={busy} /></label>
             <button type="submit" disabled={busy}>Import players</button>
           </form>
-          {authenticated && <details className="roster-add-player">
+          <details className="roster-add-player" open={!authenticated || undefined}>
             <summary>Add a player manually</summary>
             <form onSubmit={(event) => void addPlayer(event)}>
               <div className="roster-manual-fields">
@@ -246,7 +246,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
               </div>
               <button type="submit" disabled={busy}>Save player</button>
             </form>
-          </details>}
+          </details>
         </div>
       ) : <div className="roster-upload-closed">
         <p>Public player uploads are closed.</p>

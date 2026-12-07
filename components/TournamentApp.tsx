@@ -300,7 +300,7 @@ export default function TournamentApp() {
           <div className="admin-roster-setting">
             <div>
               <strong>Public player uploads</strong>
-              <p>Allow visitors to upload team rosters without signing in.</p>
+              <p>Allow visitors to upload rosters or add individual players without signing in.</p>
             </div>
             <button type="button" className="roster-upload-toggle"
               aria-label="Public player uploads"

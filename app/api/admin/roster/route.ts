@@ -65,8 +65,9 @@ async function readRosterSubmission(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const isAdmin = await isAdminSessionValid();
-  if (!isAdmin && !request.headers.get("content-type")?.startsWith("multipart/form-data")) {
-    return fail("Public registration accepts roster files only.", 403);
+  const contentType = request.headers.get("content-type")?.split(";")[0].trim();
+  if (!isAdmin && contentType !== "multipart/form-data" && contentType !== "application/json") {
+    return fail("Send a roster file or the details for one player.", 415);
   }
   try {
     if (!isAdmin) {
