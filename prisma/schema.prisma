@@ -35,6 +35,8 @@ model Tournament {
   venues       Venue[]
   matches      Match[]
   announcements Announcement[]
+  galleryAlbums GalleryAlbum[]
+  galleryPhotos GalleryPhoto[]
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 }
@@ -136,6 +138,31 @@ model Match {
 
   @@unique([tournamentId, seedKey])
   @@index([tournamentId, matchDay, kickoffTime])
+}
+
+model GalleryAlbum {
+  id           String       @id @default(cuid())
+  title        String
+  createdAt    DateTime     @default(now())
+  tournamentId String
+  tournament   Tournament   @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  photos       GalleryPhoto[]
+
+  @@index([tournamentId, createdAt])
+}
+
+model GalleryPhoto {
+  id           String        @id @default(cuid())
+  contentType  String
+  image        Bytes
+  caption      String?
+  createdAt    DateTime      @default(now())
+  tournamentId String
+  tournament   Tournament    @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  albumId      String?
+  album        GalleryAlbum? @relation(fields: [albumId], references: [id], onDelete: Cascade)
+
+  @@index([tournamentId, albumId, createdAt])
 }
 
 model Announcement {

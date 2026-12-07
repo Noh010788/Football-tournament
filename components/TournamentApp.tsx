@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import TeamRoster from "./TeamRoster";
 import MatchEditor from "./MatchEditor";
+import Gallery from "./Gallery";
 import { teamLogoAccept } from "@/lib/team-logo";
 import type { GoalScorer } from "@/lib/match-goals";
 
@@ -167,7 +168,7 @@ export default function TournamentApp() {
     <header className="topbar">
       <a className="brand" href="#top" aria-label="KOLAO Group home"><img className="brand-logo" src="/assets/kolao-logo.png" alt="KOLAO" /></a>
       <nav className="main-nav" aria-label="Main navigation">
-        {["Overview", "Schedule", "Standings", "Knockout", "Teams"].map((item) => <button key={item} className={tab === item ? "nav-link active" : "nav-link"} onClick={() => setTab(item)}>{item}</button>)}
+        {["Overview", "Schedule", "Standings", "Knockout", "Teams", "Gallery"].map((item) => <button key={item} className={tab === item ? "nav-link active" : "nav-link"} onClick={() => setTab(item)}>{item}</button>)}
       </nav>
       <button className="admin-trigger" onClick={() => { setAdminOpen(true); setNotice(""); }}>{authenticated ? "Admin panel" : "Admin sign in"}<span>↗</span></button>
     </header>
@@ -275,6 +276,8 @@ export default function TournamentApp() {
           <b className="team-group">{team.group?.code ?? "—"}</b>
         </article>)}
       </section>}
+
+      {tab === "Gallery" && <Gallery authenticated={authenticated} />}
 
       <section className="closing-banner"><div className="closing-ball">⚽</div><div><span>THE SPIRIT OF KOLAO</span><h2>Football brings us together.</h2></div><span className="closing-star">✦</span></section>
     </div>
