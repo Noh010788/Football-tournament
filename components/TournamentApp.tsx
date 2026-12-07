@@ -179,8 +179,10 @@ export default function TournamentApp() {
         <h1>KOLAO <em>FOOTBALL</em><br /><span>TOURNAMENT CUP</span></h1>
         <div className="season-row"><span className="star">★</span><span>2026</span><span className="star">★</span></div>
         <p className="hero-slogan">Football brings us together</p>
-        <div className="hero-dates"><div><span>DAY 1</span><b>19 DEC</b></div><i /> <div><span>DAY 2</span><b>26 DEC</b></div></div>
-        <button className="primary-button" onClick={() => setTab("Schedule")}>Explore match schedule <span>↓</span></button>
+        <div className="hero-controls">
+          <div className="hero-dates"><div><span>DAY 1</span><b>19 DEC</b></div><i /> <div><span>DAY 2</span><b>26 DEC</b></div></div>
+          <button className="primary-button" onClick={() => setTab("Schedule")}>Explore match schedule <span>↓</span></button>
+        </div>
       </div>
       <div className="hero-ball" aria-hidden="true"><span>⚽</span></div>
       <div className="hero-side-note">ONE TEAM<br />ONE GOAL</div>

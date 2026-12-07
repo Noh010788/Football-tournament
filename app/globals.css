@@ -403,14 +403,55 @@
 }
 
 /* Compact tournament banner */
-@media (min-width: 851px) {
-  .hero {
-    min-height: 400px;
-    padding-block: 28px 48px;
-  }
+.hero {
+  min-height: 280px;
+  padding-block: 24px 44px;
+}
+.hero h1 {
+  margin: 12px 0 8px;
+  font-size: clamp(38px, 4vw, 58px);
+  line-height: 1;
+}
+.hero h1 span {
+  font-size: .62em;
+  letter-spacing: .07em;
+}
+.hero .season-row {
+  margin-block: 6px;
+  font-size: 18px;
+}
+.hero .hero-slogan {
+  margin: 6px 0 0;
+  font-size: 16px;
+}
+.hero-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  margin-top: 14px;
+}
+.hero-controls .hero-dates {
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+  gap: 12px;
+}
+.hero-controls .primary-button { margin: 0; }
+.hero .hero-ball {
+  top: 50%;
+  width: clamp(144px, 14vw, 190px);
+  height: clamp(144px, 14vw, 190px);
+}
+.hero .hero-ball span { font-size: clamp(102px, 10.5vw, 144px); }
+.hero .hero-bottom { bottom: 14px; }
+.ticker { min-height: 40px; }
 
-  .hero h1 { font-size: clamp(48px, 5vw, 70px); }
-  .hero-ball { width: 250px; height: 250px; }
-  .hero-ball span { font-size: 190px; }
+@media (max-width: 600px) {
+  .hero { min-height: 0; padding-block: 20px 38px; }
+  .hero h1 { font-size: clamp(32px, 8.5vw, 43px); }
+  .hero .hero-ball { display: none; }
+  .hero-controls { gap: 10px 14px; }
+  .hero-controls .primary-button { min-height: 40px; }
 }
 
