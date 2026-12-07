@@ -9,10 +9,10 @@ export const runtime = "nodejs";
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 export async function GET(request: NextRequest) {
-  if (!(await isAdminSessionValid())) return fail("Admin sign-in required.", 401);
-  const teamId = request.nextUrl.searchParams.get("teamId") ?? "";
+  const teamId = request.nextUrl.searchParams.get("teamId")?.trim();
+  if (!teamId) return fail("Choose a team.");
   const players = await prisma.player.findMany({
-    where: { teamId },
+    where: { teamId, team: { tournament: { slug: "kolao-cup-2026" } } },
     select: { id: true, name: true, staffCode: true, shirtNumber: true },
     orderBy: { shirtNumber: "asc" }
   });
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
       ...player,
       staff: player.staffCode ? staffByCode.get(player.staffCode) ?? null : null
     }))
-  });
+  }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function DELETE(request: NextRequest) {

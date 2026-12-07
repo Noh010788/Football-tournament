@@ -10,7 +10,7 @@ type StaffDetails = {
   nation: string | null;
 };
 type Player = { id: string; name: string; shirtNumber: number | null; staff?: StaffDetails | null };
-type AdminRoster = { players: (Player & { staffCode: string | null })[] };
+type RosterDetails = { players: (Player & { staffCode: string | null })[] };
 
 export default function TeamRoster({ team, authenticated, publicUploadEnabled, onClose, onSignIn, onUpdate }: {
   team: { id: string; name: string; logo?: { updatedAt: string } | null; players: Player[] };
@@ -21,7 +21,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
   onUpdate: () => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [details, setDetails] = useState<AdminRoster | null>(null);
+  const [details, setDetails] = useState<RosterDetails | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,20 +36,18 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
   }, []);
 
   useEffect(() => {
-    if (!authenticated) return;
     const controller = new AbortController();
     fetch(`/api/admin/roster?teamId=${encodeURIComponent(team.id)}`, {
       cache: "no-store", signal: controller.signal
     }).then(async (response) => {
-      if (response.status === 401) throw new Error("Your admin session has expired. Sign in again.");
       if (!response.ok) throw new Error("Could not load the team's roster. Please try again.");
-      const result: AdminRoster = await response.json();
+      const result: RosterDetails = await response.json();
       if (!controller.signal.aborted) setDetails(result);
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted && reason instanceof Error) setError(reason.message);
     });
     return () => controller.abort();
-  }, [authenticated, team.id, refresh]);
+  }, [team.id, refresh]);
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -137,8 +135,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
     }
   }
 
-  const showCodes = authenticated && details !== null;
-  const players = showCodes ? details.players : team.players;
+  const players = details?.players ?? team.players;
   const canUploadLogo = authenticated || (publicUploadEnabled && !team.logo);
   return (
     <dialog
@@ -179,30 +176,26 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
         </section>
       )}
       <div className="roster-table-scroll" role="region" aria-label="Team players" tabIndex={0}>
-      <table className={showCodes ? "roster-table roster-table-admin" : "roster-table"}>
+      <table className="roster-table roster-table-full">
         <thead><tr>
-          {showCodes && <th scope="col">Staff code</th>}
-          {showCodes && <>
-            <th scope="col">Name</th>
-            <th scope="col">Company</th>
-            <th scope="col">Department</th>
-            <th scope="col">Nation</th>
-          </>}
+          <th scope="col">Staff code</th>
+          <th scope="col">Name</th>
+          <th scope="col">Company</th>
+          <th scope="col">Department</th>
+          <th scope="col">Nation</th>
           <th scope="col">Name of Shirts (ຊື່ດ້ານຫຼັງເສື້ອ)</th>
           <th scope="col">Number (ເບີເສື້ອ)</th>
-          {showCodes && <th scope="col">Actions</th>}
+          {authenticated && <th scope="col">Actions</th>}
         </tr></thead>
         <tbody>
           {players.map((player) => <tr key={player.id}>
-            {showCodes && <td>{"staffCode" in player && typeof player.staffCode === "string" ? player.staffCode : "—"}</td>}
-            {showCodes && <>
-              <td>{player.staff?.name ?? "—"}</td>
-              <td>{player.staff?.company ?? "—"}</td>
-              <td>{player.staff?.department ?? "—"}</td>
-              <td>{player.staff?.nation ?? "—"}</td>
-            </>}
+            <td>{"staffCode" in player && typeof player.staffCode === "string" ? player.staffCode : "—"}</td>
+            <td>{player.staff?.name ?? "—"}</td>
+            <td>{player.staff?.company ?? "—"}</td>
+            <td>{player.staff?.department ?? "—"}</td>
+            <td>{player.staff?.nation ?? "—"}</td>
             <td>{player.name}</td><td>{player.shirtNumber ?? "—"}</td>
-            {showCodes && <td>
+            {authenticated && <td>
               <button
                 className="roster-delete"
                 type="button"
@@ -212,11 +205,11 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
               >Delete</button>
             </td>}
           </tr>)}
-          {players.length === 0 && <tr><td colSpan={showCodes ? 8 : 2}>No players listed.</td></tr>}
+          {players.length === 0 && <tr><td colSpan={authenticated ? 8 : 7}>No players listed.</td></tr>}
         </tbody>
       </table>
       </div>
-      {showCodes && pendingDelete && (
+      {authenticated && pendingDelete && (
         <div className="roster-confirm">
           <p>Remove <strong>{pendingDelete.name}</strong> from {team.name}?</p>
           <button className="roster-delete" type="button" disabled={busy}
