@@ -8,6 +8,8 @@ import { isExternalRosterTeam } from "@/lib/roster-policy";
 export const runtime = "nodejs";
 
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
+const validShirtDetails = (name: string, number: string) =>
+  name.length > 0 && name.length <= 60 && /^\d{1,2}$/.test(number);
 
 export async function GET(request: NextRequest) {
   const teamId = request.nextUrl.searchParams.get("teamId")?.trim();
@@ -29,6 +31,46 @@ export async function GET(request: NextRequest) {
       staff: player.staffCode ? staffByCode.get(player.staffCode) ?? null : null
     }))
   }, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function PATCH(request: NextRequest) {
+  if (!(await isAdminSessionValid())) return fail("Admin sign-in required.", 401);
+  const body = await request.json().catch(() => null);
+  const teamId = typeof body?.teamId === "string" ? body.teamId.trim() : "";
+  const playerId = typeof body?.playerId === "string" ? body.playerId.trim() : "";
+  const name = typeof body?.shirtName === "string" ? body.shirtName.trim() : "";
+  const number = typeof body?.number === "string" ? body.number.trim() : "";
+  if (!teamId || !playerId) return fail("Team and player are required.");
+  if (!validShirtDetails(name, number)) return fail("Enter a shirt name (1–60 characters) and number (0–99).");
+
+  const shirtNumber = Number(number);
+  try {
+    const player = await prisma.$transaction(async (tx) => {
+      const current = await tx.player.findFirst({
+        where: { id: playerId, teamId, team: { tournament: { slug: "kolao-cup-2026" } } },
+        select: { shirtNumber: true }
+      });
+      if (!current) return null;
+      if (current.shirtNumber !== shirtNumber && await tx.player.findFirst({
+        where: { teamId, shirtNumber, id: { not: playerId } },
+        select: { id: true }
+      })) {
+        throw new RosterInputError("This shirt number already belongs to another player on this team.");
+      }
+      return tx.player.update({
+        where: { id: playerId },
+        data: { name, shirtNumber },
+        select: { id: true, name: true, shirtNumber: true }
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
+    return player ? NextResponse.json({ player }) : fail("Player not found on this team.", 404);
+  } catch (error) {
+    if (error instanceof RosterInputError) return fail(error.message, 409);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P2002"].includes(error.code)) {
+      return fail("Another change affected the roster. Please try again.", 409);
+    }
+    return fail("The shirt details could not be saved. Please try again.", 500);
+  }
 }
 
 export async function DELETE(request: NextRequest) {
@@ -81,7 +123,7 @@ export async function POST(request: NextRequest) {
     const numbers = new Set<number>();
     for (const record of records) {
       const { row, shirtName, number } = record;
-      if (!shirtName || shirtName.length > 60 || !/^\d{1,2}$/.test(number)) {
+      if (!validShirtDetails(shirtName, number)) {
         throw new RosterInputError(`Row ${row}: enter a shirt name (1–60 characters) and number (0–99).`);
       }
       const shirtNumber = Number(number);

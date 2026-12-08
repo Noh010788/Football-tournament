@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { teamLogoAccept } from "@/lib/team-logo";
 import { isExternalRosterTeam } from "@/lib/roster-policy";
 
@@ -22,6 +22,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
   onUpdate: () => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const editFormId = useId();
   const externalRoster = isExternalRosterTeam(team.name);
   const [details, setDetails] = useState<RosterDetails | null>(null);
   const [message, setMessage] = useState("");
@@ -29,6 +30,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
   const [busy, setBusy] = useState(false);
   const [logoFeedback, setLogoFeedback] = useState<{ text: string; error?: boolean } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Player | null>(null);
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
@@ -105,6 +107,39 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
       await onUpdate();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Upload failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function editShirt(event: FormEvent<HTMLFormElement>, playerId: string) {
+    event.preventDefault();
+    if (!authenticated || busy || editingPlayerId !== playerId) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/roster", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          teamId: team.id, playerId, shirtName: form.get("shirtName"), number: form.get("number")
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save the shirt details.");
+      const { name, shirtNumber } = result.player as Pick<Player, "name" | "shirtNumber">;
+      setDetails((current) => current && {
+        ...current,
+        players: current.players.map((player) => player.id === playerId ? { ...player, name, shirtNumber } : player)
+      });
+      setEditingPlayerId(null);
+      setMessage("Shirt details saved.");
+      setRefresh((value) => value + 1);
+      await onUpdate();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save the shirt details.");
     } finally {
       setBusy(false);
     }
@@ -190,27 +225,42 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
           {authenticated && <th scope="col">Actions</th>}
         </tr></thead>
         <tbody>
-          {players.map((player) => <tr key={player.id}>
-            <td>{"staffCode" in player && typeof player.staffCode === "string" ? player.staffCode : "—"}</td>
-            <td>{player.staff?.name ?? "—"}</td>
-            <td>{player.staff?.company ?? "—"}</td>
-            <td>{player.staff?.department ?? "—"}</td>
-            <td>{player.staff?.nation ?? "—"}</td>
-            <td>{player.name}</td><td>{player.shirtNumber ?? "—"}</td>
-            {authenticated && <td>
-              <button
-                className="roster-delete"
-                type="button"
-                disabled={busy}
-                aria-label={`Delete ${player.name}`}
-                onClick={() => { setPendingDelete(player); setError(""); setMessage(""); }}
-              >Delete</button>
-            </td>}
-          </tr>)}
+          {players.map((player) => {
+            const editing = authenticated && player.id === editingPlayerId;
+            return <tr key={player.id}>
+              <td>{"staffCode" in player && typeof player.staffCode === "string" ? player.staffCode : "—"}</td>
+              <td>{player.staff?.name ?? "—"}</td>
+              <td>{player.staff?.company ?? "—"}</td>
+              <td>{player.staff?.department ?? "—"}</td>
+              <td>{player.staff?.nation ?? "—"}</td>
+              <td>{editing ? (
+                <input form={editFormId} name="shirtName" aria-label="Name of Shirts" defaultValue={player.name}
+                  required maxLength={60} size={12} autoComplete="off" disabled={busy} />
+              ) : player.name}</td>
+              <td>{editing ? (
+                <input form={editFormId} name="number" aria-label="Shirt number" defaultValue={player.shirtNumber ?? ""}
+                  required inputMode="numeric" pattern="[0-9]{1,2}" maxLength={2} size={3} autoComplete="off" disabled={busy} />
+              ) : player.shirtNumber ?? "—"}</td>
+              {authenticated && <td>
+                {editing ? (
+                  <form id={editFormId} onSubmit={(event) => void editShirt(event, player.id)}>
+                    <button type="submit" disabled={busy}>Save</button>{" "}
+                    <button type="button" disabled={busy} onClick={() => { setEditingPlayerId(null); setError(""); }}>Cancel</button>
+                  </form>
+                ) : <>
+                  <button type="button" disabled={busy || editingPlayerId !== null} aria-label={`Edit shirt details for ${player.name}`}
+                    onClick={() => { setEditingPlayerId(player.id); setPendingDelete(null); setError(""); setMessage(""); }}>Edit</button>{" "}
+                  <button className="roster-delete" type="button" disabled={busy || editingPlayerId !== null} aria-label={`Delete ${player.name}`}
+                    onClick={() => { setPendingDelete(player); setError(""); setMessage(""); }}>Delete</button>
+                </>}
+              </td>}
+            </tr>;
+          })}
           {players.length === 0 && <tr><td colSpan={authenticated ? 8 : 7}>No players listed.</td></tr>}
         </tbody>
       </table>
       </div>
+      {editingPlayerId && error && <p className="roster-error" role="alert">{error}</p>}
       {authenticated && pendingDelete && (
         <div className="roster-confirm">
           <p>Remove <strong>{pendingDelete.name}</strong> from {team.name}?</p>
@@ -263,7 +313,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
       </div>}
       {busy && <p role="status">Saving changes…</p>}
       {message && <p role="status">{message}</p>}
-      {error && <p className="roster-error" role="alert">{error}</p>}
+      {!editingPlayerId && error && <p className="roster-error" role="alert">{error}</p>}
     </dialog>
   );
 }
