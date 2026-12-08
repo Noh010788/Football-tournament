@@ -205,6 +205,54 @@
 .team-roster-dialog button:disabled { opacity: .55; cursor: wait; }
 .roster-admin-link { margin-top: 16px; }
 .roster-error { color: #a71929; white-space: pre-line; }
+.team-roster-dialog .roster-table-full {
+  table-layout: auto;
+  min-width: 860px;
+}
+.team-roster-dialog .roster-table-full th,
+.team-roster-dialog .roster-table-full td {
+  width: auto;
+  padding: 9px 12px;
+  vertical-align: middle;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.team-roster-dialog .roster-table-full th {
+  background: #f3f5f7;
+  white-space: nowrap;
+}
+.roster-column-translation {
+  display: block;
+  margin-top: 2px;
+  color: #46566a;
+  font-size: 0.8em;
+  font-weight: 500;
+}
+.team-roster-dialog .roster-table-full td:nth-child(1),
+.team-roster-dialog .roster-table-full td:nth-child(3),
+.team-roster-dialog .roster-table-full td:nth-child(5) {
+  white-space: nowrap;
+}
+.team-roster-dialog .roster-table-full .roster-shirt-number {
+  width: 1%;
+  text-align: center;
+}
+.team-roster-dialog .roster-table-full .roster-actions-heading {
+  width: 1%;
+}
+.roster-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.team-roster-dialog .roster-row-actions button {
+  min-height: 34px;
+  margin: 0;
+  padding: 5px 9px;
+  font-size: 0.875rem;
+}
+
 .team-roster-dialog .roster-delete {
   padding: 5px 9px;
   border-color: #a71929;

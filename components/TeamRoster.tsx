@@ -220,9 +220,9 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
           <th scope="col">Company</th>
           <th scope="col">Department</th>
           <th scope="col">Nation</th>
-          <th scope="col">Name of Shirts (ຊື່ດ້ານຫຼັງເສື້ອ)</th>
-          <th scope="col">Number (ເບີເສື້ອ)</th>
-          {authenticated && <th scope="col">Actions</th>}
+          <th scope="col">Shirt name <small className="roster-column-translation">ຊື່ດ້ານຫຼັງເສື້ອ</small></th>
+          <th scope="col" className="roster-shirt-number">Number <small className="roster-column-translation">ເບີເສື້ອ</small></th>
+          {authenticated && <th scope="col" className="roster-actions-heading">Actions</th>}
         </tr></thead>
         <tbody>
           {players.map((player) => {
@@ -237,22 +237,22 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
                 <input form={editFormId} name="shirtName" aria-label="Name of Shirts" defaultValue={player.name}
                   required maxLength={60} size={12} autoComplete="off" disabled={busy} />
               ) : player.name}</td>
-              <td>{editing ? (
+              <td className="roster-shirt-number">{editing ? (
                 <input form={editFormId} name="number" aria-label="Shirt number" defaultValue={player.shirtNumber ?? ""}
                   required inputMode="numeric" pattern="[0-9]{1,2}" maxLength={2} size={3} autoComplete="off" disabled={busy} />
               ) : player.shirtNumber ?? "—"}</td>
               {authenticated && <td>
                 {editing ? (
-                  <form id={editFormId} onSubmit={(event) => void editShirt(event, player.id)}>
-                    <button type="submit" disabled={busy}>Save</button>{" "}
+                  <form className="roster-row-actions" id={editFormId} onSubmit={(event) => void editShirt(event, player.id)}>
+                    <button type="submit" disabled={busy}>Save</button>
                     <button type="button" disabled={busy} onClick={() => { setEditingPlayerId(null); setError(""); }}>Cancel</button>
                   </form>
-                ) : <>
+                ) : <div className="roster-row-actions">
                   <button type="button" disabled={busy || editingPlayerId !== null} aria-label={`Edit shirt details for ${player.name}`}
-                    onClick={() => { setEditingPlayerId(player.id); setPendingDelete(null); setError(""); setMessage(""); }}>Edit</button>{" "}
+                    onClick={() => { setEditingPlayerId(player.id); setPendingDelete(null); setError(""); setMessage(""); }}>Edit</button>
                   <button className="roster-delete" type="button" disabled={busy || editingPlayerId !== null} aria-label={`Delete ${player.name}`}
                     onClick={() => { setPendingDelete(player); setError(""); setMessage(""); }}>Delete</button>
-                </>}
+                </div>}
               </td>}
             </tr>;
           })}
