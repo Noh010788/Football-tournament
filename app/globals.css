@@ -253,6 +253,13 @@
   font-size: 0.875rem;
 }
 
+.team-roster-dialog .roster-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: 8px;
+  background: inherit;
+}
 .team-roster-dialog .roster-delete {
   padding: 5px 9px;
   border-color: #a71929;
