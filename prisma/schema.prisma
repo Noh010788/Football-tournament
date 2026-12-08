@@ -79,13 +79,16 @@ model TeamLogo {
 }
 
 model Player {
-  id           String   @id @default(cuid())
-  name         String
-  shirtNumber  Int?
-  position     String?
-  staffCode    String?
-  teamId       String
-  team         Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  id                String   @id @default(cuid())
+  name              String
+  shirtNumber       Int?
+  position          String?
+  staffCode         String?
+  externalStaffCode String?
+  externalName      String?
+  externalNation    String?
+  teamId            String
+  team              Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
 
   @@index([staffCode])
 }

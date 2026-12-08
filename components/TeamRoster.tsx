@@ -274,8 +274,9 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
           <form onSubmit={(event) => void upload(event)}>
             <h3>Upload players for {team.name}</h3>
             {externalRoster ? (
-              <p>Enter a shirt name and number for each IB player. Staff codes are not required.
-                {authenticated ? " Importing an existing number updates that player's shirt name." : " Ask an organizer to change an existing entry."}
+              <p>Enter a shirt name and number for each IB player. Staff code, Name and Nation are optional.
+                {" Company and Department are both set to IB automatically."}
+                {authenticated ? " Importing an existing number updates the player's shirt name and any additional details provided." : " Ask an organizer to change an existing entry."}
               </p>
             ) : (
               <p>Each row needs a Staff code, a shirt name and a number. {authenticated
@@ -283,7 +284,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
                 : "Use this form for new players. Ask an organizer to change an existing entry."}</p>
             )}
             <a download={externalRoster ? "ib-roster-template.csv" : "team-roster-template.csv"}
-              href={`data:text/csv;charset=utf-8,${encodeURIComponent(externalRoster ? "Name of Shirts,Number\r\n" : "Staff code,Name of Shirts,Number\r\n")}`}>
+              href={`data:text/csv;charset=utf-8,${encodeURIComponent(externalRoster ? "Staff code,Name,Nation,Name of Shirts,Number\r\n" : "Staff code,Name of Shirts,Number\r\n")}`}>
               Download CSV template
             </a>
             <label>Team workbook<input name="file" type="file" accept=".xls,.xlsx,.csv" required disabled={busy} /></label>
@@ -293,9 +294,17 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
             <summary>Add a player manually</summary>
             <form onSubmit={(event) => void addPlayer(event)}>
               <div className="roster-manual-fields">
-                {!externalRoster && <label>Staff code
-                  <input name="staffCode" required maxLength={64} autoComplete="off" disabled={busy} />
-                </label>}
+                <label>Staff code{externalRoster ? " (optional)" : ""}
+                  <input name="staffCode" required={!externalRoster} maxLength={64} autoComplete="off" disabled={busy} />
+                </label>
+                {externalRoster && <>
+                  <label>Name (optional)
+                    <input name="staffName" maxLength={120} autoComplete="off" disabled={busy} />
+                  </label>
+                  <label>Nation (optional)
+                    <input name="nation" maxLength={80} autoComplete="off" disabled={busy} />
+                  </label>
+                </>}
                 <label>Name of Shirts (ຊື່ດ້ານຫຼັງເສື້ອ)
                   <input name="shirtName" required maxLength={60} autoComplete="off" disabled={busy} />
                 </label>

@@ -16,20 +16,32 @@ export async function GET(request: NextRequest) {
   if (!teamId) return fail("Choose a team.");
   const players = await prisma.player.findMany({
     where: { teamId, team: { tournament: { slug: "kolao-cup-2026" } } },
-    select: { id: true, name: true, staffCode: true, shirtNumber: true },
+    select: {
+      id: true, name: true, staffCode: true, shirtNumber: true,
+      externalStaffCode: true, externalName: true, externalNation: true,
+      team: { select: { name: true } }
+    },
     orderBy: { shirtNumber: "asc" }
   });
-  const codes = players.flatMap(({ staffCode }) => staffCode ? [staffCode] : []);
+  const codes = players.flatMap(({ staffCode, team }) =>
+    staffCode && !isExternalRosterTeam(team.name) ? [staffCode] : []
+  );
   const staff = codes.length ? await prisma.staffMember.findMany({
     where: { code: { in: codes } },
     select: { code: true, name: true, company: true, department: true, nation: true }
   }) : [];
   const staffByCode = new Map(staff.map((member) => [member.code, member]));
   return NextResponse.json({
-    players: players.map((player) => ({
-      ...player,
-      staff: player.staffCode ? staffByCode.get(player.staffCode) ?? null : null
-    }))
+    players: players.map((player) => {
+      const { id, name, shirtNumber, staffCode, externalStaffCode, externalName, externalNation, team } = player;
+      if (isExternalRosterTeam(team.name)) {
+        return {
+          id, name, shirtNumber, staffCode: externalStaffCode,
+          staff: { name: externalName, nation: externalNation, company: "IB", department: "IB" }
+        };
+      }
+      return { id, name, shirtNumber, staffCode, staff: staffCode ? staffByCode.get(staffCode) ?? null : null };
+    })
   }, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -101,7 +113,9 @@ async function readRosterSubmission(request: NextRequest) {
       row: 1,
       staffCode: normalizeStaffCode(body.staffCode),
       shirtName: body.shirtName.trim(),
-      number: body.number.trim()
+      number: body.number.trim(),
+      staffName: typeof body.staffName === "string" ? body.staffName.trim() || null : null,
+      nation: typeof body.nation === "string" ? body.nation.trim() || null : null
     }]
   };
 }
@@ -152,11 +166,20 @@ export async function POST(request: NextRequest) {
         if (playersByNumber.size !== existing.length) {
           throw new RosterInputError("More than one IB player already has the same shirt number. Resolve those duplicates before importing.");
         }
-        for (const { shirtName, number } of records) {
+        for (const { row, shirtName, number, staffCode, staffName, nation } of records) {
+          if (staffCode.length > 64 || (staffName?.length ?? 0) > 120 || (nation?.length ?? 0) > 80) {
+            throw new RosterInputError(`Row ${row}: use up to 64 characters for Staff code, 120 for Name and 80 for Nation.`);
+          }
           const shirtNumber = Number(number);
           const id = playersByNumber.get(shirtNumber);
-          if (id) await tx.player.update({ where: { id }, data: { name: shirtName } });
-          else await tx.player.create({ data: { teamId, name: shirtName, shirtNumber } });
+          const details = {
+            name: shirtName,
+            ...(staffCode ? { externalStaffCode: staffCode } : {}),
+            ...(staffName ? { externalName: staffName } : {}),
+            ...(nation ? { externalNation: nation } : {})
+          };
+          if (id) await tx.player.update({ where: { id }, data: details });
+          else await tx.player.create({ data: { teamId, shirtNumber, ...details } });
         }
         return records.length;
       }
