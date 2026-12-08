@@ -191,6 +191,7 @@ model GalleryPhotoLike {
 }
 
 model Announcement {
+  image AnnouncementImage?
   id           String     @id @default(cuid())
   title        String
   content      String
@@ -198,4 +199,11 @@ model Announcement {
   tournamentId String
   tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   createdAt    DateTime   @default(now())
+}
+
+model AnnouncementImage {
+  announcementId String       @id
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  contentType    String
+  image          Bytes
 }

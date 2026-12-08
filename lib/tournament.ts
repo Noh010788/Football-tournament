@@ -22,7 +22,12 @@ export async function getTournamentData() {
         include: { homeTeam: true, awayTeam: true, group: true, venue: true },
         orderBy: [{ matchDay: "asc" }, { kickoffTime: "asc" }, { matchNumber: "asc" }]
       },
-      announcements: { where: { published: true }, orderBy: { createdAt: "desc" }, take: 5 }
+      announcements: {
+        where: { published: true },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        include: { image: { select: { announcementId: true } } }
+      }
     }
   });
   if (!tournament) return null;

@@ -22,7 +22,7 @@ type Data = {
   name: string; season: number; slogan: string; startDate: string; endDate: string;
   publicRosterUploadEnabled: boolean;
   groups: { id: string; code: string }[]; teams: Team[]; venues: { id: string; name: string }[];
-  matches: Match[]; announcements: { id: string; title: string; content: string; createdAt: string }[];
+  matches: Match[]; announcements: { id: string; title: string; content: string; createdAt: string; image?: { announcementId: string } | null }[];
   standings: { code: string; rows: StandRow[] }[];
 };
 
@@ -44,6 +44,7 @@ export default function TournamentApp() {
   const [notice, setNotice] = useState("");
   const [savingUploadSetting, setSavingUploadSetting] = useState(false);
   const [adminDate, setAdminDate] = useState("");
+  const [publishingAnnouncement, setPublishingAnnouncement] = useState(false);
   const [fixtureStage, setFixtureStage] = useState("GROUP");
   const [savingMatch, setSavingMatch] = useState<string | null>(null);
 
@@ -98,6 +99,10 @@ export default function TournamentApp() {
   const adminMatches = data?.matches.filter((match) => !adminDate || match.matchDay === adminDate) ?? [];
   const rosterTeam = data?.teams.find((team) => team.id === rosterTeamId);
   const standings = data?.standings.find((group) => group.code === groupCode)?.rows ?? [];
+  const latestAnnouncement = data?.announcements[0];
+  const announcementImageUrl = latestAnnouncement?.image
+    ? `/api/announcements/${encodeURIComponent(latestAnnouncement.image.announcementId)}/image`
+    : null;
   const penaltyStandings = useMemo(() => getPenaltyPlayoffStandings(data?.matches ?? []), [data]);
   const restrictedFixture = hasRestrictedTeams(fixtureStage);
   const fixtureEligibleTeams = getAvailableTeams(fixtureStage, data);
@@ -183,12 +188,26 @@ export default function TournamentApp() {
   }
 
   async function addAnnouncement(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setNotice(""); const formElement = event.currentTarget;
-    const form = new FormData(event.currentTarget);
-    const response = await fetch("/api/admin/announcements", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.fromEntries(form)) });
-    const body = await response.json();
-    if (!response.ok) { setNotice(body.error); return; }
-    formElement.reset(); setNotice("Announcement published."); await load();
+    event.preventDefault();
+    if (publishingAnnouncement) return;
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    setNotice("");
+    setPublishingAnnouncement(true);
+    try {
+      const response = await fetch("/api/admin/announcements", { method: "POST", body: form });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(body?.error ?? (response.status === 413
+        ? "Announcement images must be 5 MB or smaller."
+        : "Could not publish the announcement."));
+      formElement.reset();
+      setNotice("Announcement published.");
+      await load();
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : "Could not publish the announcement.");
+    } finally {
+      setPublishingAnnouncement(false);
+    }
   }
 
   async function addMatch(event: FormEvent<HTMLFormElement>) {
@@ -245,6 +264,20 @@ export default function TournamentApp() {
           <article className="stat-card"><span className="stat-icon">✓</span><div><small>COMPLETED</small><strong>{completedCount.toString().padStart(2, "0")}</strong><span>Matches played</span></div></article>
         </section>
         <section className="overview-grid">
+          <article className="feature-card announcement-card">
+            <div className={announcementImageUrl ? "announcement-content has-image" : "announcement-content"}>
+              <div className="announcement-copy">
+                <div className="section-kicker">FROM THE ORGANIZERS</div>
+                <h3>{latestAnnouncement?.title ?? "Welcome to KOLAO Cup 2026"}</h3>
+                <p>{latestAnnouncement?.content ?? "Follow the match schedule, results, and standings here."}</p>
+              </div>
+              {announcementImageUrl && (
+                <div className="announcement-image-frame">
+                  <img className="announcement-image" src={announcementImageUrl} alt="" />
+                </div>
+              )}
+            </div>
+          </article>
           <article className="feature-card next-card"><div className="card-topline"><span className="section-kicker">UP NEXT</span><span className="status-pill">{nextMatch ? "SCHEDULED" : "COMING SOON"}</span></div>
             <div className="next-date">{nextMatch ? displayDate(nextMatch.matchDay) : "19 DEC 2026"} <span>·</span> {nextMatch?.kickoffTime ?? "16:00"}</div>
             <div className="versus">
@@ -260,10 +293,6 @@ export default function TournamentApp() {
             </div>
             <div className="match-meta"><span>⌖ {nextMatch?.venue?.name ?? "Stadium 1"}</span><span>{nextMatch?.group?.code ? `GROUP ${nextMatch.group.code}` : "GROUP A"}</span></div>
             <button className="text-button" onClick={() => setTab("Schedule")}>View all fixtures <span>→</span></button>
-          </article>
-          <article className="feature-card announcement-card"><div className="section-kicker">FROM THE ORGANIZERS</div><div className="announcement-icon">✦</div>
-            <h3>{data?.announcements[0]?.title ?? "Welcome to KOLAO Cup 2026"}</h3><p>{data?.announcements[0]?.content ?? "Follow the match schedule, results, and standings here."}</p>
-            <div className="announcement-foot"><span>OFFICIAL UPDATE</span><span>✦</span></div>
           </article>
         </section>
         <section className="quick-section"><div className="section-heading compact"><div><p className="section-kicker">MATCH CENTER</p><h2>Upcoming fixtures</h2></div><button className="text-button" onClick={() => setTab("Schedule")}>Full schedule →</button></div>
@@ -463,7 +492,20 @@ export default function TournamentApp() {
                 <button className="primary-button">Add fixture <span>+</span></button>
               </form>
             </section>
-            <section id="admin-news" className="admin-section"><h3>Publish announcement</h3><form className="admin-form" onSubmit={addAnnouncement}><label>Title<input name="title" required maxLength={120}/></label><label>Message<textarea name="content" required rows={3} maxLength={1000}/></label><button className="primary-button">Publish update <span>→</span></button></form></section>
+            <section id="admin-news" className="admin-section">
+              <h3>Publish announcement</h3>
+              <form className="admin-form" onSubmit={addAnnouncement}>
+                <label>Title<input name="title" required maxLength={120} disabled={publishingAnnouncement} /></label>
+                <label>Message<textarea name="content" required rows={3} maxLength={1000} disabled={publishingAnnouncement} /></label>
+                <label>Image (optional)
+                  <input name="image" type="file" accept="image/png,image/jpeg,image/webp" disabled={publishingAnnouncement} />
+                  <small>PNG, JPEG or WebP, up to 5 MB.</small>
+                </label>
+                <button className="primary-button" disabled={publishingAnnouncement}>
+                  {publishingAnnouncement ? "Publishing…" : "Publish update"} <span>→</span>
+                </button>
+              </form>
+            </section>
           </div>
         </>}
       </section>
