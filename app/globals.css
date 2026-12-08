@@ -441,6 +441,9 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
   gap: 12px;
 }
+.gallery-photo-card { min-width: 0; }
+.gallery-photo-card .gallery-tile { width: 100%; }
+.gallery-photo-delete { margin-top: 8px; }
 .gallery-tile {
   min-width: 0;
   padding: 0;

@@ -19,12 +19,14 @@ export default function Gallery({ authenticated }: { authenticated: boolean }) {
   const [data, setData] = useState<GalleryData | null>(null);
   const [albumId, setAlbumId] = useState<string | null>(null);
   const [mode, setMode] = useState<UploadMode>("single");
-  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [retry, setRetry] = useState(0);
   const [viewer, setViewer] = useState<number | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const busy = uploading || deletingPhotoId !== null;
 
   const activeAlbum = data?.albums.find((album) => album.id === albumId);
   const photos = activeAlbum?.photos ?? data?.photos ?? [];
@@ -47,7 +49,7 @@ export default function Gallery({ authenticated }: { authenticated: boolean }) {
     if (busy) return;
     const form = event.currentTarget;
     const body = new FormData(form);
-    setBusy(true);
+    setUploading(true);
     setMessage("");
     setError("");
     try {
@@ -65,7 +67,32 @@ export default function Gallery({ authenticated }: { authenticated: boolean }) {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not upload the photos.");
     } finally {
-      setBusy(false);
+      setUploading(false);
+    }
+  }
+
+  async function deletePhoto(photo: Photo) {
+    if (!authenticated || busy || !window.confirm("Permanently delete this photo?")) return;
+    setDeletingPhotoId(photo.id);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(photoUrl(photo.id), { method: "DELETE" });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error ?? "Could not delete the photo.");
+      }
+      setData((current) => current && {
+        photos: current.photos.filter(({ id }) => id !== photo.id),
+        albums: current.albums.map((album) => ({
+          ...album, photos: album.photos.filter(({ id }) => id !== photo.id)
+        }))
+      });
+      setMessage("Photo deleted.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not delete the photo.");
+    } finally {
+      setDeletingPhotoId(null);
     }
   }
 
@@ -104,14 +131,14 @@ export default function Gallery({ authenticated }: { authenticated: boolean }) {
                 multiple={mode !== "single"} required aria-describedby="gallery-upload-limits" />
             </label>
             <p id="gallery-upload-limits">PNG, JPEG or WebP. Up to 5 MB each, 20 photos and 24 MB per upload.</p>
-            <button type="submit" className="primary-button">{busy ? "Uploading…" : mode === "new" ? "Create album" : "Upload"}</button>
+            <button type="submit" className="primary-button">{uploading ? "Uploading…" : mode === "new" ? "Create album" : "Upload"}</button>
           </fieldset>
         </form>
       </details>}
       {message && <p role="status">{message}</p>}
       {error && <div className="gallery-error" role="alert">
         {error}
-        <button className="text-button" type="button" onClick={() => { setError(""); setRetry((value) => value + 1); }}>Reload gallery</button>
+        <button className="text-button" type="button" disabled={busy} onClick={() => { setError(""); setRetry((value) => value + 1); }}>Reload gallery</button>
       </div>}
       {!data && !error && <p role="status">Loading gallery…</p>}
       {data && !data.albums.length && !photos.length && <p>No tournament photos have been uploaded yet.</p>}
@@ -132,12 +159,20 @@ export default function Gallery({ authenticated }: { authenticated: boolean }) {
         {photos.length > 0 && <div className="gallery-heading"><h3>Photos</h3></div>}
       </>}
 
+      {activeAlbum && !photos.length && <p>No photos in this album.</p>}
       {photos.length > 0 && <div className="gallery-grid">
-        {photos.map((photo, index) => <button className="gallery-tile" key={photo.id} type="button"
-          onClick={() => openPhoto(index)} aria-label={photo.caption ? `View ${photo.caption}` : `View photo ${index + 1}`}>
-          <img src={photoUrl(photo.id)} alt={photo.caption ?? ""} loading="lazy" />
-          {photo.caption && <span>{photo.caption}</span>}
-        </button>)}
+        {photos.map((photo, index) => <div className="gallery-photo-card" key={photo.id}>
+          <button className="gallery-tile" type="button" disabled={deletingPhotoId !== null}
+            onClick={() => openPhoto(index)} aria-label={photo.caption ? `View ${photo.caption}` : `View photo ${index + 1}`}>
+            <img src={photoUrl(photo.id)} alt={photo.caption ?? ""} loading="lazy" />
+            {photo.caption && <span>{photo.caption}</span>}
+          </button>
+          {authenticated && <button className="text-button gallery-photo-delete" type="button" disabled={busy}
+            aria-label={`Delete photo ${index + 1}${photo.caption ? `: ${photo.caption}` : ""}`}
+            onClick={() => void deletePhoto(photo)}>
+            {deletingPhotoId === photo.id ? "Deleting…" : "Delete"}
+          </button>}
+        </div>)}
       </div>}
 
       <dialog ref={dialog} className="gallery-lightbox" aria-label="Tournament photo"
