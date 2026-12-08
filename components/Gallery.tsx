@@ -1,13 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import GalleryPhotoComments from "./GalleryPhotoComments";
 
-type Photo = { id: string; caption: string | null };
+type Photo = { id: string; caption: string | null; likeCount: number; commentCount: number; liked: boolean };
 type Album = { id: string; title: string; photos: Photo[] };
 type GalleryData = { albums: Album[]; photos: Photo[] };
 type UploadMode = "single" | "new" | "existing";
 
 const photoUrl = (id: string) => `/api/gallery/photos/${encodeURIComponent(id)}`;
+
+function PhotoLikeButton({ photo, index, disabled, onClick }: {
+  photo: Photo;
+  index: number;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button className="gallery-like-button" type="button" aria-pressed={photo.liked} disabled={disabled}
+      aria-label={`Like photo ${index + 1}, ${photo.likeCount} likes`}
+      title={photo.liked ? "Remove like" : "Like photo"} onClick={onClick}>
+      <span aria-hidden="true">👍︎</span> {photo.likeCount}
+    </button>
+  );
+}
 
 async function getGallery(signal?: AbortSignal): Promise<GalleryData> {
   const response = await fetch("/api/gallery", { cache: "no-store", signal });
@@ -21,16 +37,29 @@ export default function Gallery({ authenticated }: { authenticated: boolean }) {
   const [mode, setMode] = useState<UploadMode>("single");
   const [uploading, setUploading] = useState(false);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
+  const [liking, setLiking] = useState(false);
+  const [likeError, setLikeError] = useState<{ photoId: string; message: string } | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [retry, setRetry] = useState(0);
   const [viewer, setViewer] = useState<number | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const busy = uploading || deletingPhotoId !== null;
+  const busy = uploading || liking || deletingPhotoId !== null;
 
   const activeAlbum = data?.albums.find((album) => album.id === albumId);
   const photos = activeAlbum?.photos ?? data?.photos ?? [];
   const activePhoto = viewer === null ? null : photos[viewer];
+
+  const updatePhoto = useCallback((photoId: string, changes: Partial<Pick<Photo, "likeCount" | "commentCount" | "liked">>) => {
+    const update = (photo: Photo) => photo.id === photoId ? { ...photo, ...changes } : photo;
+    setData((current) => current && {
+      photos: current.photos.map(update),
+      albums: current.albums.map((album) => ({ ...album, photos: album.photos.map(update) }))
+    });
+  }, []);
+  const updateCommentCount = useCallback((photoId: string, commentCount: number) => {
+    updatePhoto(photoId, { commentCount });
+  }, [updatePhoto]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,6 +97,26 @@ export default function Gallery({ authenticated }: { authenticated: boolean }) {
       setError(reason instanceof Error ? reason.message : "Could not upload the photos.");
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function toggleLike(photo: Photo) {
+    if (busy) return;
+    setLiking(true);
+    setLikeError(null);
+    try {
+      const response = await fetch(`${photoUrl(photo.id)}/like`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ liked: !photo.liked })
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || "Could not save the like.");
+      updatePhoto(photo.id, { liked: result.liked, likeCount: result.likeCount });
+    } catch (reason) {
+      setLikeError({ photoId: photo.id, message: reason instanceof Error ? reason.message : "Could not save the like." });
+    } finally {
+      setLiking(false);
     }
   }
 
@@ -167,31 +216,50 @@ export default function Gallery({ authenticated }: { authenticated: boolean }) {
             <img src={photoUrl(photo.id)} alt={photo.caption ?? ""} loading="lazy" />
             {photo.caption && <span>{photo.caption}</span>}
           </button>
-          {authenticated && <button className="text-button gallery-photo-delete" type="button" disabled={busy}
-            aria-label={`Delete photo ${index + 1}${photo.caption ? `: ${photo.caption}` : ""}`}
-            onClick={() => void deletePhoto(photo)}>
-            {deletingPhotoId === photo.id ? "Deleting…" : "Delete"}
-          </button>}
+          <div className="gallery-photo-actions">
+            <PhotoLikeButton photo={photo} index={index} disabled={busy} onClick={() => void toggleLike(photo)} />
+            <button type="button" disabled={deletingPhotoId !== null}
+              aria-label={`View comments for photo ${index + 1}, ${photo.commentCount} comments`}
+              title="View comments" onClick={() => openPhoto(index)}>
+              <span aria-hidden="true">💬︎</span> {photo.commentCount}
+            </button>
+            {authenticated && <button className="text-button gallery-photo-delete" type="button" disabled={busy}
+              aria-label={`Delete photo ${index + 1}${photo.caption ? `: ${photo.caption}` : ""}`}
+              onClick={() => void deletePhoto(photo)}>
+              {deletingPhotoId === photo.id ? "Deleting…" : "Delete"}
+            </button>}
+          </div>
+          {viewer === null && likeError?.photoId === photo.id && <p className="gallery-error" role="alert">{likeError.message}</p>}
         </div>)}
       </div>}
 
       <dialog ref={dialog} className="gallery-lightbox" aria-label="Tournament photo"
         onClose={() => setViewer(null)}
         onKeyDown={(event) => {
+          if (event.target instanceof HTMLElement && event.target.closest("input, textarea")) return;
           if (event.key === "ArrowLeft") movePhoto(-1);
           if (event.key === "ArrowRight") movePhoto(1);
         }}>
         {activePhoto && viewer !== null && <>
           <div className="gallery-lightbox-bar">
-            <span>{viewer + 1} / {photos.length}</span>
+            <div className="gallery-lightbox-counter">
+              <span>{viewer + 1} / {photos.length}</span>
+              <PhotoLikeButton photo={activePhoto} index={viewer} disabled={busy} onClick={() => void toggleLike(activePhoto)} />
+            </div>
             <button type="button" autoFocus onClick={() => dialog.current?.close()}>Close</button>
           </div>
-          <img src={photoUrl(activePhoto.id)} alt={activePhoto.caption ?? `Tournament photo ${viewer + 1}`} />
-          {activePhoto.caption && <p>{activePhoto.caption}</p>}
-          {photos.length > 1 && <div className="gallery-lightbox-bar">
-            <button type="button" disabled={viewer === 0} onClick={() => movePhoto(-1)}>Previous</button>
-            <button type="button" disabled={viewer === photos.length - 1} onClick={() => movePhoto(1)}>Next</button>
-          </div>}
+          {likeError?.photoId === activePhoto.id && <p className="gallery-comment-error" role="alert">{likeError.message}</p>}
+          <div className="gallery-lightbox-content">
+            <div className="gallery-lightbox-photo">
+              <img src={photoUrl(activePhoto.id)} alt={activePhoto.caption ?? `Tournament photo ${viewer + 1}`} />
+              {activePhoto.caption && <p>{activePhoto.caption}</p>}
+              {photos.length > 1 && <div className="gallery-lightbox-bar">
+                <button type="button" disabled={viewer === 0} onClick={() => movePhoto(-1)}>Previous</button>
+                <button type="button" disabled={viewer === photos.length - 1} onClick={() => movePhoto(1)}>Next</button>
+              </div>}
+            </div>
+            <GalleryPhotoComments key={activePhoto.id} photoId={activePhoto.id} onCommentCountChange={updateCommentCount} />
+          </div>
         </>}
       </dialog>
     </section>

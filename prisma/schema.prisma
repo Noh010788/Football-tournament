@@ -155,6 +155,8 @@ model GalleryAlbum {
 }
 
 model GalleryPhoto {
+  comments GalleryPhotoComment[]
+  likes GalleryPhotoLike[]
   id           String        @id @default(cuid())
   contentType  String
   image        Bytes
@@ -166,6 +168,26 @@ model GalleryPhoto {
   album        GalleryAlbum? @relation(fields: [albumId], references: [id], onDelete: Cascade)
 
   @@index([tournamentId, albumId, createdAt])
+}
+
+model GalleryPhotoComment {
+  id              String       @id @default(cuid())
+  photoId         String
+  photo           GalleryPhoto @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  authorName      String
+  authorStaffCode String?
+  message         String
+  createdAt       DateTime     @default(now())
+
+  @@index([photoId, createdAt, id])
+}
+
+model GalleryPhotoLike {
+  photoId   String
+  visitorId String
+  photo     GalleryPhoto @relation(fields: [photoId], references: [id], onDelete: Cascade)
+
+  @@id([photoId, visitorId])
 }
 
 model Announcement {

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { isAdminSessionValid } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { getRasterImageType } from "@/lib/raster-image";
+import { galleryVisitorCookie, isGalleryVisitorId } from "@/lib/gallery-visitor";
 
 export const runtime = "nodejs";
 
@@ -9,11 +11,17 @@ const slug = "kolao-cup-2026";
 const maxPhotos = 20;
 const maxPhotoSize = 5 * 1024 * 1024;
 const maxUploadSize = 24 * 1024 * 1024;
-const photoMetadata = { id: true, caption: true } as const;
 const photoOrder = [{ createdAt: "desc" }, { id: "desc" }] as const;
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const cookie = request.cookies.get(galleryVisitorCookie)?.value;
+  const visitorId = isGalleryVisitorId(cookie) ? cookie : randomUUID();
+  const photoMetadata = {
+    id: true, caption: true,
+    _count: { select: { likes: true, comments: true } },
+    likes: { where: { visitorId }, select: { photoId: true } }
+  } as const;
   const tournament = await prisma.tournament.findUnique({
     where: { slug },
     select: {
@@ -32,9 +40,20 @@ export async function GET() {
     }
   });
   if (!tournament) return fail("Tournament not found.", 404);
-  return NextResponse.json({
-    albums: tournament.galleryAlbums, photos: tournament.galleryPhotos
+  const summarize = ({ id, caption, _count, likes }: (typeof tournament.galleryPhotos)[number]) => ({
+    id, caption, likeCount: _count.likes, commentCount: _count.comments, liked: likes.length > 0
+  });
+  const response = NextResponse.json({
+    albums: tournament.galleryAlbums.map(({ id, title, photos }) => ({ id, title, photos: photos.map(summarize) })),
+    photos: tournament.galleryPhotos.map(summarize)
   }, { headers: { "Cache-Control": "no-store" } });
+  if (visitorId !== cookie) {
+    response.cookies.set(galleryVisitorCookie, visitorId, {
+      httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:",
+      path: "/api/gallery", maxAge: 365 * 24 * 60 * 60
+    });
+  }
+  return response;
 }
 
 export async function POST(request: NextRequest) {
