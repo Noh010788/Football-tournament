@@ -360,25 +360,10 @@ export default function TournamentApp({ featuredPhotos }: { featuredPhotos: Feat
         })}
       </section>}
 
-      {tab === "Teams" && <section className="team-grid">
-        {data?.teams.map((team) => <article className="team-card" key={team.id}>
-          {team.logo
-            ? <img className="team-card-logo" src={teamLogoUrl(team)} alt="" loading="lazy" />
-            : <TeamTile name={team.name} large />}
-          <div>
-            <h3><button className="team-roster-link" type="button" onClick={() => {
-              setRosterTeamId(team.id);
-              void load();
-            }}>{team.name}</button></h3>
-            <p>{team.department || `Group ${team.group?.code ?? "—"}`}</p>
-            <span>{team._count?.players ?? team.players?.length ?? 0} PLAYERS LISTED</span>
-            {team.players?.length > 0 && <ul className="roster-list">{team.players.map((player) => <li key={player.id}>
-              {player.shirtNumber != null ? `#${player.shirtNumber} ` : ""}{player.name}{player.position ? ` · ${player.position}` : ""}
-            </li>)}</ul>}
-          </div>
-          <b className="team-group">{team.group?.code ?? "—"}</b>
-        </article>)}
-      </section>}
+      {tab === "Teams" && data && <TeamDirectory groups={data.groups} teams={data.teams} onOpenRoster={(id) => {
+        setRosterTeamId(id);
+        void load();
+      }} />}
 
       {tab === "Gallery" && <Gallery authenticated={authenticated} onPhotosChanged={() => setGalleryRevision((revision) => revision + 1)} />}
 
@@ -519,6 +504,62 @@ export default function TournamentApp({ featuredPhotos }: { featuredPhotos: Feat
       </section>
     </div>}
   </main>;
+}
+
+function TeamDirectory({ groups, teams, onOpenRoster }: {
+  groups: Data["groups"];
+  teams: Team[];
+  onOpenRoster: (id: string) => void;
+}) {
+  const teamsByGroup = new Map<string, Team[]>(groups.map(({ code }) => [code, []]));
+  const ungrouped: Team[] = [];
+  for (const team of teams) {
+    const groupTeams = team.group && teamsByGroup.get(team.group.code);
+    (groupTeams ?? ungrouped).push(team);
+  }
+  const sections = [...teamsByGroup].map(([code, members]) => ({ title: `Group ${code}`, members }));
+  if (ungrouped.length) sections.push({ title: "Unassigned teams", members: ungrouped });
+
+  if (!sections.length) return <p>No teams listed.</p>;
+
+  return <div className="team-directory">
+    {sections.map(({ title, members }) => <section className="team-group-panel" key={title}>
+      <header className="team-group-header">
+        <h3>{title}</h3>
+        <span>{members.length} {members.length === 1 ? "team" : "teams"}</span>
+      </header>
+      {members.length ? <ul className="team-group-list">
+        {members.map((team) => {
+          const players = team.players ?? [];
+          const count = team._count?.players ?? players.length;
+          return <li className="team-entry-card" key={team.id}>
+            <button className="team-entry" type="button" aria-label={`Open roster for ${team.name}`} aria-haspopup="dialog" onClick={() => onOpenRoster(team.id)}>
+              {team.logo
+                ? <img className="team-card-logo" src={teamLogoUrl(team)} alt="" loading="lazy" />
+                : <TeamTile name={team.name} large />}
+              <span className="team-entry-details">
+                <strong>{team.name}</strong>
+                {team.department && <span>{team.department}</span>}
+                <span>{count} {count === 1 ? "player" : "players"}</span>
+              </span>
+              <span className="team-entry-arrow" aria-hidden="true" />
+            </button>
+            {players.length ? <ul className="team-entry-roster" aria-label={`Players for ${team.name}`}>
+              {players.map((player) => <li key={player.id}>
+                <span className="team-entry-number">
+                  {player.shirtNumber == null ? "–" : `#${player.shirtNumber}`}
+                </span>
+                <span className="team-entry-player">
+                  {player.name}
+                  {player.position && <small>{player.position}</small>}
+                </span>
+              </li>)}
+            </ul> : <p className="team-entry-empty">No players listed.</p>}
+          </li>;
+        })}
+      </ul> : <p className="team-group-empty">No teams listed.</p>}
+    </section>)}
+  </div>;
 }
 
 function teamLogoUrl(team: Team | undefined) {

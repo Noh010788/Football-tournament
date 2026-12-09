@@ -10,7 +10,7 @@ type StaffDetails = {
   department: string | null;
   nation: string | null;
 };
-type Player = { id: string; name: string; shirtNumber: number | null; staff?: StaffDetails | null };
+type Player = { id: string; name: string; shirtNumber: number | null; position?: string | null; staff?: StaffDetails | null };
 type RosterDetails = { players: (Player & { staffCode: string | null })[] };
 
 export default function TeamRoster({ team, authenticated, publicUploadEnabled, onClose, onSignIn, onUpdate }: {
@@ -173,6 +173,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
   }
 
   const players = details?.players ?? team.players;
+  const playerPositions = new Map(team.players.map(({ id, position }) => [id, position]));
   const canUploadLogo = authenticated || (publicUploadEnabled && !team.logo);
   return (
     <dialog
@@ -227,6 +228,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
         <tbody>
           {players.map((player) => {
             const editing = authenticated && player.id === editingPlayerId;
+            const position = playerPositions.get(player.id);
             return <tr key={player.id}>
               <td>{"staffCode" in player && typeof player.staffCode === "string" ? player.staffCode : "—"}</td>
               <td>{player.staff?.name ?? "—"}</td>
@@ -236,7 +238,7 @@ export default function TeamRoster({ team, authenticated, publicUploadEnabled, o
               <td>{editing ? (
                 <input form={editFormId} name="shirtName" aria-label="Name of Shirts" defaultValue={player.name}
                   required maxLength={60} size={12} autoComplete="off" disabled={busy} />
-              ) : player.name}</td>
+              ) : <>{player.name}{position && <small className="roster-player-position">{position}</small>}</>}</td>
               <td className="roster-shirt-number">{editing ? (
                 <input form={editFormId} name="number" aria-label="Shirt number" defaultValue={player.shirtNumber ?? ""}
                   required inputMode="numeric" pattern="[0-9]{1,2}" maxLength={2} size={3} autoComplete="off" disabled={busy} />
