@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import TeamRoster from "./TeamRoster";
 import MatchEditor from "./MatchEditor";
 import Gallery from "./Gallery";
+import HeroGallery from "./HeroGallery";
 import { teamLogoAccept } from "@/lib/team-logo";
 import type { GoalScorer } from "@/lib/match-goals";
 import { getAvailableTeams, getPenaltyPlayoffStandings, hasRestrictedTeams } from "@/lib/penalty-playoffs";
@@ -47,6 +48,7 @@ export default function TournamentApp() {
   const [publishingAnnouncement, setPublishingAnnouncement] = useState(false);
   const [fixtureStage, setFixtureStage] = useState("GROUP");
   const [savingMatch, setSavingMatch] = useState<string | null>(null);
+  const [galleryRevision, setGalleryRevision] = useState(0);
 
   const pendingLoad = useRef<AbortController | null>(null);
   const load = useCallback(async (background = false) => {
@@ -242,8 +244,10 @@ export default function TournamentApp() {
           <button className="primary-button" onClick={() => setTab("Schedule")}>Explore match schedule <span>↓</span></button>
         </div>
       </div>
-      <div className="hero-ball" aria-hidden="true"><span>⚽</span></div>
-      <div className="hero-side-note">ONE TEAM<br />ONE GOAL</div>
+      <HeroGallery revision={galleryRevision}>
+        <div className="hero-ball" aria-hidden="true"><span>⚽</span></div>
+        <div className="hero-side-note">ONE TEAM<br />ONE GOAL</div>
+      </HeroGallery>
       <div className="hero-bottom"><span>VIENTIANE · LAO PDR</span><span>13 TEAMS · 3 GROUPS</span></div>
     </section>
 
@@ -374,7 +378,7 @@ export default function TournamentApp() {
         </article>)}
       </section>}
 
-      {tab === "Gallery" && <Gallery authenticated={authenticated} />}
+      {tab === "Gallery" && <Gallery authenticated={authenticated} onPhotosChanged={() => setGalleryRevision((revision) => revision + 1)} />}
 
       <section className="closing-banner"><div className="closing-ball">⚽</div><div><span>THE SPIRIT OF KOLAO</span><h2>Football brings us together.</h2></div><span className="closing-star">✦</span></section>
     </div>

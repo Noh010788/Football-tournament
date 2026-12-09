@@ -1,0 +1,99 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+
+type Photo = { id: string; caption: string | null };
+
+export default function HeroGallery({ revision, children }: { revision: number; children: ReactNode }) {
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [loadedIds, setLoadedIds] = useState<string[]>([]);
+  const [activeId, setActiveId] = useState<string>();
+  const [outgoingId, setOutgoingId] = useState<string>();
+  const [requestedId, setRequestedId] = useState<string>();
+  const [playing, setPlaying] = useState(false);
+  const activeIndex = photos.findIndex(({ id }) => id === activeId);
+  const activePhoto = photos[activeIndex];
+  const nextId = activePhoto && photos[(activeIndex + 1) % photos.length].id;
+  const targetId = photos.find(({ id }) => id === requestedId)?.id ?? activePhoto?.id ?? photos[0]?.id;
+
+  useEffect(() => {
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const syncMotion = () => setPlaying(!motion.matches);
+    syncMotion();
+    motion.addEventListener("change", syncMotion);
+    return () => motion.removeEventListener("change", syncMotion);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadPhotos() {
+      const response = await fetch("/api/gallery/featured", { cache: "no-store", signal: controller.signal });
+      if (!response.ok) return;
+      const { photos }: { photos: Photo[] } = await response.json();
+      if (!controller.signal.aborted) setPhotos(photos);
+    }
+
+    void loadPhotos().catch(() => {});
+    return () => controller.abort();
+  }, [revision]);
+
+  useEffect(() => {
+    setLoadedIds((current) => {
+      const retained = current.filter((id) => id === activeId || id === outgoingId || id === targetId || id === nextId);
+      return retained.length === current.length ? current : retained;
+    });
+  }, [activeId, outgoingId, targetId, nextId]);
+
+  useEffect(() => {
+    if (!targetId || targetId === activeId || !loadedIds.includes(targetId)) return;
+    setOutgoingId(activeId);
+    setActiveId(targetId);
+  }, [activeId, loadedIds, targetId]);
+
+  useEffect(() => {
+    if (!playing || !activeId || targetId !== activeId || !nextId || nextId === activeId) return;
+    const timer = window.setTimeout(() => setRequestedId(nextId), 5000);
+    return () => window.clearTimeout(timer);
+  }, [activeId, nextId, playing, targetId]);
+
+  function move(direction: -1 | 1) {
+    const index = (activeIndex + direction + photos.length) % photos.length;
+    setRequestedId(photos[index].id);
+  }
+
+  if (!photos.length) return children;
+
+  return <div className="hero-gallery" role="region" aria-label="Gallery slideshow">
+    <div className="hero-gallery-frame">
+      {photos.filter(({ id }) => id === activeId || id === outgoingId || id === targetId || id === nextId).map((photo) =>
+        <img
+          key={photo.id}
+          className={photo.id === activeId ? "is-active" : photo.id === outgoingId ? "is-outgoing" : undefined}
+          src={`/api/gallery/photos/${encodeURIComponent(photo.id)}`}
+          alt={photo.caption || "Tournament gallery photo"}
+          aria-hidden={photo.id !== activeId}
+          decoding="async"
+          onLoad={async ({ currentTarget }) => {
+            await currentTarget.decode().catch(() => {});
+            if (currentTarget.isConnected) setLoadedIds((ids) => ids.includes(photo.id) ? ids : [...ids, photo.id]);
+          }}
+          onError={() => setPhotos((current) => current.filter(({ id }) => id !== photo.id))}
+        />
+      )}
+    </div>
+    {photos.length > 1 && <div className="hero-gallery-controls">
+      <button type="button" onClick={() => move(-1)} disabled={!activePhoto} aria-label="Previous photo">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5" /></svg>
+      </button>
+      <button type="button" onClick={() => move(1)} disabled={!activePhoto} aria-label="Next photo">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5" /></svg>
+      </button>
+      <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause slideshow" : "Play slideshow"}>
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          {playing ? <path d="M7 5v10m6-10v10" /> : <path d="m7 5 7 5-7 5z" />}
+        </svg>
+      </button>
+    </div>}
+  </div>;
+}

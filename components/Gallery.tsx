@@ -31,7 +31,7 @@ async function getGallery(signal?: AbortSignal): Promise<GalleryData> {
   return response.json();
 }
 
-export default function Gallery({ authenticated }: { authenticated: boolean }) {
+export default function Gallery({ authenticated, onPhotosChanged }: { authenticated: boolean; onPhotosChanged: () => void }) {
   const [data, setData] = useState<GalleryData | null>(null);
   const [albumId, setAlbumId] = useState<string | null>(null);
   const [mode, setMode] = useState<UploadMode>("single");
@@ -92,6 +92,7 @@ export default function Gallery({ authenticated }: { authenticated: boolean }) {
       form.reset();
       setMode("single");
       setMessage(result?.count === 1 ? "1 photo uploaded." : `${result?.count} photos uploaded.`);
+      onPhotosChanged();
       setData(await getGallery());
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not upload the photos.");
@@ -138,6 +139,7 @@ export default function Gallery({ authenticated }: { authenticated: boolean }) {
         }))
       });
       setMessage("Photo deleted.");
+      onPhotosChanged();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not delete the photo.");
     } finally {
