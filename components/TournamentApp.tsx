@@ -114,6 +114,8 @@ export default function TournamentApp() {
       return <option key={id} value={id}>{qualification ? `${qualification} · ${name}` : name}</option>;
     });
   const nextMatch = data?.matches.find((match) => match.status === "SCHEDULED");
+  const nextHomeTeam = data?.teams.find((team) => team.id === nextMatch?.homeTeam?.id);
+  const nextAwayTeam = data?.teams.find((team) => team.id === nextMatch?.awayTeam?.id);
   const completedCount = data?.matches.filter((match) => match.status === "COMPLETED").length ?? 0;
 
   async function login(event: FormEvent<HTMLFormElement>) {
@@ -282,12 +284,12 @@ export default function TournamentApp() {
             <div className="next-date">{nextMatch ? displayDate(nextMatch.matchDay) : "19 DEC 2026"} <span>·</span> {nextMatch?.kickoffTime ?? "16:00"}</div>
             <div className="versus">
               <span className="versus-team">
-                <TeamTile name={nextMatch?.homeTeam?.name ?? "KR F&B"} />
+                <TeamTile name={nextMatch?.homeTeam?.name ?? "KR F&B"} logoUrl={teamLogoUrl(nextHomeTeam)} />
                 {nextMatch?.homeTeam?.name ?? "KR F&B"}
               </span>
               <span className="versus-label">VS</span>
               <span className="versus-team">
-                <TeamTile name={nextMatch?.awayTeam?.name ?? "KOKKOK MOVE"} />
+                <TeamTile name={nextMatch?.awayTeam?.name ?? "KOKKOK MOVE"} logoUrl={teamLogoUrl(nextAwayTeam)} />
                 {nextMatch?.awayTeam?.name ?? "KOKKOK MOVE"}
               </span>
             </div>
@@ -355,7 +357,7 @@ export default function TournamentApp() {
       {tab === "Teams" && <section className="team-grid">
         {data?.teams.map((team) => <article className="team-card" key={team.id}>
           {team.logo
-            ? <img className="team-card-logo" src={`/api/teams/${encodeURIComponent(team.id)}/logo?v=${encodeURIComponent(team.logo.updatedAt)}`} alt="" loading="lazy" />
+            ? <img className="team-card-logo" src={teamLogoUrl(team)} alt="" loading="lazy" />
             : <TeamTile name={team.name} large />}
           <div>
             <h3><button className="team-roster-link" type="button" onClick={() => {
@@ -513,8 +515,17 @@ export default function TournamentApp() {
   </main>;
 }
 
-function TeamTile({ name, large = false }: { name: string; large?: boolean }) {
-  return <span className={large ? "team-tile large" : "team-tile"}><b>{teamMark(name)}</b></span>;
+function teamLogoUrl(team: Team | undefined) {
+  if (team?.logo) {
+    return `/api/teams/${encodeURIComponent(team.id)}/logo?v=${encodeURIComponent(team.logo.updatedAt)}`;
+  }
+}
+
+function TeamTile({ name, large = false, logoUrl }: { name: string; large?: boolean; logoUrl?: string }) {
+  const className = large ? "team-tile large" : "team-tile";
+  return logoUrl
+    ? <img className={`${className} team-tile-logo`} src={logoUrl} alt="" />
+    : <span className={className}><b>{teamMark(name)}</b></span>;
 }
 
 function MatchRow({ match }: { match: Match }) {

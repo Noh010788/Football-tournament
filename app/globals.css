@@ -68,6 +68,11 @@
 .versus { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
 .versus .team-tile { width: 46px; height: 46px; }
 .versus .team-tile b { font-size: 13px; }
+.versus .team-tile-logo {
+  background: #fff;
+  border-radius: 8px;
+  object-fit: contain;
+}
 .versus > .versus-team {
   font-size: 16px;
   line-height: 1.35;
