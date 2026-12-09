@@ -796,7 +796,7 @@
   .hero-controls .primary-button { min-height: 40px; }
 }
 
-.hero:has(.hero-gallery) {
+.hero-with-gallery {
   display: grid;
   grid-template-columns: minmax(0, 39fr) minmax(0, 61fr);
   align-items: center;
@@ -804,8 +804,8 @@
   padding-block: 0;
   padding-inline-end: 0;
 }
-.hero:has(.hero-gallery) .hero-copy { padding-block: 20px 42px; }
-.hero:has(.hero-gallery) .hero-bottom > span:last-child { display: none; }
+.hero-with-gallery .hero-copy { padding-block: 20px 42px; }
+.hero-with-gallery .hero-bottom > span:last-child { display: none; }
 .hero-gallery {
   position: relative;
   align-self: stretch;
@@ -886,19 +886,20 @@
 }
 
 @media (max-width: 760px) {
-  .hero:has(.hero-gallery) {
+  .hero-with-gallery {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     padding-block-start: 20px;
     padding-inline: 22px;
   }
-  .hero:has(.hero-gallery) .hero-copy { padding-block: 0; }
-  .hero:has(.hero-gallery) .hero-bottom {
+  .hero-with-gallery .hero-copy { padding-block: 0; }
+  .hero-with-gallery .hero-bottom {
     position: static;
     grid-row: 2;
   }
   .hero-gallery {
-    min-height: 0;
+    grid-row: 3;
+    min-height: 180px;
     aspect-ratio: 16 / 10;
     margin-inline: -22px;
   }

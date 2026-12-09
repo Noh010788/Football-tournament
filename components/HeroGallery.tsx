@@ -1,13 +1,17 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import type { FeaturedPhoto } from "@/lib/featured-gallery";
 
-type Photo = { id: string; caption: string | null };
-
-export default function HeroGallery({ revision, children }: { revision: number; children: ReactNode }) {
-  const [photos, setPhotos] = useState<Photo[]>([]);
+export default function HeroGallery({ initialPhotos, revision, onAvailabilityChange, children }: {
+  initialPhotos: FeaturedPhoto[];
+  revision: number;
+  onAvailabilityChange: (available: boolean) => void;
+  children: ReactNode;
+}) {
+  const [photos, setPhotos] = useState(initialPhotos);
   const [loadedIds, setLoadedIds] = useState<string[]>([]);
-  const [activeId, setActiveId] = useState<string>();
+  const [activeId, setActiveId] = useState<string | undefined>(initialPhotos[0]?.id);
   const [outgoingId, setOutgoingId] = useState<string>();
   const [requestedId, setRequestedId] = useState<string>();
   const [playing, setPlaying] = useState(false);
@@ -15,28 +19,34 @@ export default function HeroGallery({ revision, children }: { revision: number; 
   const activePhoto = photos[activeIndex];
   const nextId = activePhoto && photos[(activeIndex + 1) % photos.length].id;
   const targetId = photos.find(({ id }) => id === requestedId)?.id ?? activePhoto?.id ?? photos[0]?.id;
+  const hasPhotos = photos.length > 0;
 
   useEffect(() => {
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const syncMotion = () => setPlaying(!motion.matches);
     syncMotion();
-    motion.addEventListener("change", syncMotion);
-    return () => motion.removeEventListener("change", syncMotion);
+    motion.addEventListener?.("change", syncMotion);
+    return () => motion.removeEventListener?.("change", syncMotion);
   }, []);
 
   useEffect(() => {
+    if (revision === 0 && initialPhotos.length) return;
     const controller = new AbortController();
 
     async function loadPhotos() {
       const response = await fetch("/api/gallery/featured", { cache: "no-store", signal: controller.signal });
       if (!response.ok) return;
-      const { photos }: { photos: Photo[] } = await response.json();
+      const { photos }: { photos: FeaturedPhoto[] } = await response.json();
       if (!controller.signal.aborted) setPhotos(photos);
     }
 
     void loadPhotos().catch(() => {});
     return () => controller.abort();
-  }, [revision]);
+  }, [initialPhotos.length, revision]);
+
+  useEffect(() => {
+    onAvailabilityChange(hasPhotos);
+  }, [hasPhotos, onAvailabilityChange]);
 
   useEffect(() => {
     setLoadedIds((current) => {
@@ -75,7 +85,7 @@ export default function HeroGallery({ revision, children }: { revision: number; 
           aria-hidden={photo.id !== activeId}
           decoding="async"
           onLoad={async ({ currentTarget }) => {
-            await currentTarget.decode().catch(() => {});
+            await currentTarget.decode?.().catch(() => {});
             if (currentTarget.isConnected) setLoadedIds((ids) => ids.includes(photo.id) ? ids : [...ids, photo.id]);
           }}
           onError={() => setPhotos((current) => current.filter(({ id }) => id !== photo.id))}

@@ -5,6 +5,7 @@ import TeamRoster from "./TeamRoster";
 import MatchEditor from "./MatchEditor";
 import Gallery from "./Gallery";
 import HeroGallery from "./HeroGallery";
+import type { FeaturedPhoto } from "@/lib/featured-gallery";
 import { teamLogoAccept } from "@/lib/team-logo";
 import type { GoalScorer } from "@/lib/match-goals";
 import { getAvailableTeams, getPenaltyPlayoffStandings, hasRestrictedTeams } from "@/lib/penalty-playoffs";
@@ -32,7 +33,7 @@ const dayLabels: Record<string, string> = { "2026-12-19": "DAY 1", "2026-12-26":
 const displayDate = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 const teamMark = (name: string) => name.split(/\s+/).map((part) => part[0]).join("").slice(0, 3).toUpperCase();
 
-export default function TournamentApp() {
+export default function TournamentApp({ featuredPhotos }: { featuredPhotos: FeaturedPhoto[] }) {
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -49,6 +50,7 @@ export default function TournamentApp() {
   const [fixtureStage, setFixtureStage] = useState("GROUP");
   const [savingMatch, setSavingMatch] = useState<string | null>(null);
   const [galleryRevision, setGalleryRevision] = useState(0);
+  const [hasHeroGallery, setHasHeroGallery] = useState(featuredPhotos.length > 0);
 
   const pendingLoad = useRef<AbortController | null>(null);
   const load = useCallback(async (background = false) => {
@@ -232,7 +234,7 @@ export default function TournamentApp() {
       <button className="admin-trigger" onClick={() => { setAdminOpen(true); setNotice(""); }}>{authenticated ? "Admin panel" : "Admin sign in"}<span>↗</span></button>
     </header>
 
-    <section className="hero" id="top">
+    <section className={hasHeroGallery ? "hero hero-with-gallery" : "hero"} id="top">
       <div className="hero-lights" />
       <div className="hero-copy">
         <div className="eyebrow"><span className="eyebrow-line" /> KOLAO GROUP PRESENTS <span className="eyebrow-line" /></div>
@@ -244,7 +246,7 @@ export default function TournamentApp() {
           <button className="primary-button" onClick={() => setTab("Schedule")}>Explore match schedule <span>↓</span></button>
         </div>
       </div>
-      <HeroGallery revision={galleryRevision}>
+      <HeroGallery initialPhotos={featuredPhotos} revision={galleryRevision} onAvailabilityChange={setHasHeroGallery}>
         <div className="hero-ball" aria-hidden="true"><span>⚽</span></div>
         <div className="hero-side-note">ONE TEAM<br />ONE GOAL</div>
       </HeroGallery>
