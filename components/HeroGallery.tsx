@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FeaturedPhoto } from "@/lib/featured-gallery";
 
 export default function HeroGallery({ initialPhotos, revision, onAvailabilityChange, children }: {
@@ -14,20 +14,13 @@ export default function HeroGallery({ initialPhotos, revision, onAvailabilityCha
   const [activeId, setActiveId] = useState<string | undefined>(initialPhotos[0]?.id);
   const [outgoingId, setOutgoingId] = useState<string>();
   const [requestedId, setRequestedId] = useState<string>();
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(true);
+  const frameRef = useRef<HTMLDivElement>(null);
   const activeIndex = photos.findIndex(({ id }) => id === activeId);
   const activePhoto = photos[activeIndex];
   const nextId = activePhoto && photos[(activeIndex + 1) % photos.length].id;
   const targetId = photos.find(({ id }) => id === requestedId)?.id ?? activePhoto?.id ?? photos[0]?.id;
   const hasPhotos = photos.length > 0;
-
-  useEffect(() => {
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const syncMotion = () => setPlaying(!motion.matches);
-    syncMotion();
-    motion.addEventListener?.("change", syncMotion);
-    return () => motion.removeEventListener?.("change", syncMotion);
-  }, []);
 
   useEffect(() => {
     if (revision === 0 && initialPhotos.length) return;
@@ -56,6 +49,21 @@ export default function HeroGallery({ initialPhotos, revision, onAvailabilityCha
   }, [activeId, outgoingId, targetId, nextId]);
 
   useEffect(() => {
+    // A preloaded image can finish before React attaches its load handler.
+    const images = Array.from(frameRef.current?.querySelectorAll<HTMLImageElement>("img[data-photo-id]") ?? []);
+    const readyIds = images
+      .filter((image) => image.complete && image.naturalWidth > 0)
+      .map((image) => image.dataset.photoId ?? "");
+    const failedIds = images
+      .filter((image) => image.complete && image.naturalWidth === 0)
+      .map((image) => image.dataset.photoId);
+    if (readyIds.length) {
+      setLoadedIds((ids) => readyIds.every((id) => ids.includes(id)) ? ids : [...new Set([...ids, ...readyIds])]);
+    }
+    if (failedIds.length) setPhotos((current) => current.filter(({ id }) => !failedIds.includes(id)));
+  }, [activeId, outgoingId, targetId, nextId]);
+
+  useEffect(() => {
     if (!targetId || targetId === activeId || !loadedIds.includes(targetId)) return;
     setOutgoingId(activeId);
     setActiveId(targetId);
@@ -75,19 +83,17 @@ export default function HeroGallery({ initialPhotos, revision, onAvailabilityCha
   if (!photos.length) return children;
 
   return <div className="hero-gallery" role="region" aria-label="Gallery slideshow">
-    <div className="hero-gallery-frame">
+    <div className="hero-gallery-frame" ref={frameRef}>
       {photos.filter(({ id }) => id === activeId || id === outgoingId || id === targetId || id === nextId).map((photo) =>
         <img
           key={photo.id}
+          data-photo-id={photo.id}
           className={photo.id === activeId ? "is-active" : photo.id === outgoingId ? "is-outgoing" : undefined}
           src={`/api/gallery/photos/${encodeURIComponent(photo.id)}`}
           alt={photo.caption || "Tournament gallery photo"}
           aria-hidden={photo.id !== activeId}
           decoding="async"
-          onLoad={async ({ currentTarget }) => {
-            await currentTarget.decode?.().catch(() => {});
-            if (currentTarget.isConnected) setLoadedIds((ids) => ids.includes(photo.id) ? ids : [...ids, photo.id]);
-          }}
+          onLoad={() => setLoadedIds((ids) => ids.includes(photo.id) ? ids : [...ids, photo.id])}
           onError={() => setPhotos((current) => current.filter(({ id }) => id !== photo.id))}
         />
       )}

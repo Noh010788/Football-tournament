@@ -246,11 +246,11 @@ export default function TournamentApp({ featuredPhotos }: { featuredPhotos: Feat
           <button className="primary-button" onClick={() => setTab("Schedule")}>Explore match schedule <span>↓</span></button>
         </div>
       </div>
+      <div className="hero-bottom"><span>VIENTIANE · LAO PDR</span><span>13 TEAMS · 3 GROUPS</span></div>
       <HeroGallery initialPhotos={featuredPhotos} revision={galleryRevision} onAvailabilityChange={setHasHeroGallery}>
         <div className="hero-ball" aria-hidden="true"><span>⚽</span></div>
         <div className="hero-side-note">ONE TEAM<br />ONE GOAL</div>
       </HeroGallery>
-      <div className="hero-bottom"><span>VIENTIANE · LAO PDR</span><span>13 TEAMS · 3 GROUPS</span></div>
     </section>
 
     <section className="ticker" aria-label="Tournament dates"><span>⚽</span><strong>ONE TEAM. ONE GOAL.</strong><i /> <span>19 & 26 DECEMBER 2026</span><i /> <span>LET THE GAME BEGIN</span></section>

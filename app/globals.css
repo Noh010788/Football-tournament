@@ -887,23 +887,32 @@
 
 @media (max-width: 760px) {
   .hero-with-gallery {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-    padding-block-start: 20px;
-    padding-inline: 22px;
+    display: block;
+    padding: 0;
   }
-  .hero-with-gallery .hero-copy { padding-block: 0; }
+  .hero-with-gallery .hero-copy {
+    max-width: none;
+    padding: 20px 22px 0;
+  }
   .hero-with-gallery .hero-bottom {
     position: static;
-    grid-row: 2;
+    margin: 0;
+    padding: 16px 22px;
   }
   .hero-gallery {
-    grid-row: 3;
-    min-height: 180px;
-    aspect-ratio: 16 / 10;
-    margin-inline: -22px;
+    width: 100%;
+    height: clamp(180px, 62.5vw, 475px);
+    min-height: 0;
+    margin: 0;
   }
-  .hero-gallery-frame { mask-image: none; }
+  .hero-gallery-frame {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
   .hero-gallery-controls button { width: 44px; height: 44px; }
+}
+
+@media (max-width: 440px) {
+  .hero-with-gallery .hero-controls { flex-direction: column; align-items: flex-start; }
 }
 
